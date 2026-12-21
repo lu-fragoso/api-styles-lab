@@ -1,0 +1,35 @@
+# dependencias
+node_modules/
+.pnp/
+.pnp.js
+
+# build
+dist/
+build/
+out/
+.next/
+.vite/
+
+# testes e cobertura
+coverage/
+.nyc_output/
+
+# ambiente
+.env
+.env.local
+.env.*.local
+
+# logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# editores
+.vscode/
+.idea/
+*.swp
+
+# sistema operacional
+.DS_Store
+Thumbs.db
