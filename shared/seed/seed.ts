@@ -1,19 +1,10 @@
-import type {
-  Exam,
-  Patient,
-  Practitioner,
-  ExamResult,
-  Sex,
-  ExamStatus,
-  ExamType,
-} from '@shared/domain'
+import type { Exam, Patient, Practitioner, ExamResult, Sex, ExamType } from '@shared/domain'
+import { EXAM_STATUSES, EXAM_TYPES } from '@shared/domain'
 
 export const TOTAL_PRACTITIONERS = 5
 export const TOTAL_PATIENTS = 20
 export const TOTAL_EXAMS = 200
 
-const TYPES: ExamType[] = ['blood_count', 'glucose', 'cholesterol', 'tsh', 'creatinine']
-const STATUS: ExamStatus[] = ['requested', 'collected', 'in_analysis', 'completed']
 const SEXES: Sex[] = ['female', 'male', 'other']
 const SPECIALTIES = [
   'General Practice',
@@ -70,8 +61,11 @@ export function generateExams(): Exam[] {
   const patients = generatePatients()
 
   return Array.from({ length: TOTAL_EXAMS }, (_, i) => {
-    const type = TYPES[i % TYPES.length]
-    const status = STATUS[i % STATUS.length]
+    // EXAM_TYPES e EXAM_STATUSES são a fonte única (shared/domain/exam.ts);
+    // a ORDEM de EXAM_STATUSES é contrato — EXM-00001 precisa continuar
+    // 'requested' e EXM-00004 'completed', testes de outras tasks dependem disso.
+    const type = EXAM_TYPES[i % EXAM_TYPES.length]
+    const status = EXAM_STATUSES[i % EXAM_STATUSES.length]
     const isCompleted = status === 'completed'
     const reportedBy = practitioners[(i + 2) % TOTAL_PRACTITIONERS].crm
 

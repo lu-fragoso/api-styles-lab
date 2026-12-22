@@ -1,11 +1,8 @@
-export type ExamStatus = 'requested' | 'collected' | 'in_analysis' | 'completed'
+export const EXAM_TYPES = ['blood_count', 'glucose', 'cholesterol', 'tsh', 'creatinine'] as const
+export const EXAM_STATUSES = ['requested', 'collected', 'in_analysis', 'completed'] as const
 
-export type ExamType =
-  | 'blood_count'
-  | 'glucose'
-  | 'cholesterol'
-  | 'tsh'
-  | 'creatinine'
+export type ExamType = (typeof EXAM_TYPES)[number]
+export type ExamStatus = (typeof EXAM_STATUSES)[number]
 
 export interface ExamResult {
   values: Record<string, number>
