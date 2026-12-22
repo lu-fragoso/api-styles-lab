@@ -1,4 +1,4 @@
-import { Body, Controller, Post } from '@nestjs/common'
+import { Body, Controller, HttpCode, Post } from '@nestjs/common'
 import { ExamRepository } from '@shared/repositories'
 
 interface ExamRequest {
@@ -15,7 +15,13 @@ interface ExamRequest {
 export class ExamsController {
   constructor(private readonly repo: ExamRepository) {}
 
+  // 201 em tudo, inclusive no erro e na leitura. Está declarado — e não
+  // herdado do default do Nest para @Post — porque é a característica que o
+  // nível 0 existe para mostrar: o status HTTP não significa nada aqui, quem
+  // informa o resultado é o body. Deixar como default faria parecer descuido
+  // do framework em vez da escolha didática que é.
   @Post()
+  @HttpCode(201)
   execute(@Body() req: ExamRequest): unknown {
     switch (req.action) {
       case 'listExams':

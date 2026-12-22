@@ -33,6 +33,22 @@ describe('REST level 2 - correct verbs and status codes', () => {
     expect(response.body).toHaveLength(50)
   })
 
+  it('GET /exams?status=bogus returns 400 instead of an empty collection', async () => {
+    await request(app.getHttpServer()).get('/exams').query({ status: 'bogus' }).expect(400)
+  })
+
+  it('GET /exams?limit=abc returns 400 instead of an empty collection', async () => {
+    await request(app.getHttpServer()).get('/exams').query({ limit: 'abc' }).expect(400)
+  })
+
+  it('GET /exams?patientId filters the collection', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/exams')
+      .query({ patientId: 'PAT-0001' })
+      .expect(200)
+    expect(response.body).toHaveLength(10)
+  })
+
   it('GET /exams/:id returns 200 and the element', async () => {
     const response = await request(app.getHttpServer()).get('/exams/EXM-00001').expect(200)
     expect(response.body.id).toBe('EXM-00001')

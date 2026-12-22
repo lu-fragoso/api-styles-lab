@@ -27,6 +27,18 @@ function isExamStatus(value: unknown): value is ExamStatus {
   return typeof value === 'string' && (EXAM_STATUSES as readonly string[]).includes(value)
 }
 
+// `?limit=abc` vira NaN, e `slice(0, NaN)` devolve lista vazia com 200 — ou
+// seja, a query errada se passaria por "nenhum resultado". String vazia é
+// Number('') === 0, que também não é um limite que alguém quis pedir.
+function parseLimit(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined
+  const parsed = Number(value)
+  if (value.trim() === '' || !Number.isInteger(parsed) || parsed < 0) {
+    throw new BadRequestException(`invalid limit: ${value}`)
+  }
+  return parsed
+}
+
 @Controller('exams')
 export class ExamsController {
   // injeção por tipo (sem @Inject explícito): funciona porque o runtime
@@ -35,16 +47,24 @@ export class ExamsController {
   // antes faltava sob tsx/esbuild.
   constructor(private readonly repo: ExamRepository) {}
 
+  // Query string é texto arbitrário: anotar `status?: ExamStatus` seria mentir
+  // sobre a entrada, porque nada valida o que chega. Daí `?status=bogus`
+  // devolver `200 []` enquanto o PATCH com o mesmo valor devolve 400 — o mesmo
+  // controller tratando o mesmo valor inválido de duas formas. Tipamos como
+  // string e validamos com o mesmo guard do corpo.
   @Get()
   list(
     @Query('patientId') patientId?: string,
-    @Query('status') status?: ExamStatus,
+    @Query('status') status?: string,
     @Query('limit') limit?: string,
   ): Exam[] {
+    if (status !== undefined && !isExamStatus(status)) {
+      throw new BadRequestException(`invalid status: ${status}`)
+    }
     return this.repo.list({
       patientId,
       status,
-      limit: limit === undefined ? undefined : Number(limit),
+      limit: parseLimit(limit),
     })
   }
 

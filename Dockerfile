@@ -6,6 +6,11 @@ RUN corepack enable
 
 COPY package.json yarn.lock .yarnrc.yml ./
 COPY .yarn/releases ./.yarn/releases
+# Instala dependencies + devDependencies de propósito. Os scripts start:rest:*
+# rodam o TypeScript direto, sem build: `@swc/core` (via tools/swc-register.cjs)
+# e `tsconfig-paths` são carregados no boot, então estão declarados em
+# `dependencies` — um `--production` aqui não pode derrubar o container com
+# "Cannot find module '@swc/core'".
 RUN yarn install --immutable
 
 COPY tsconfig.json ./

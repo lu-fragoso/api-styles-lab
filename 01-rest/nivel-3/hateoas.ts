@@ -13,8 +13,16 @@ export interface ExamWithLinks extends Exam {
   _links: Link[]
 }
 
-/** As transições disponíveis dependem do estado atual do exame. */
-const TRANSITIONS: Record<Exam['status'], { rel: string; next: ExamStatus }[]> = {
+/** As transições disponíveis dependem do estado atual do exame.
+ *
+ *  Exportada porque é também a regra que `PATCH /exams/:id/status` aplica: o
+ *  link que a coleção anuncia e a transição que o endpoint aceita saem da
+ *  mesma tabela. Com duas listas, o nível 3 voltaria a anunciar uma affordance
+ *  que o servidor recusa.
+ *
+ *  Chaveada por `Exam['status']` (e não por uma lista própria de strings): o
+ *  compilador exige um ramo para cada status novo que entrar no domínio. */
+export const TRANSITIONS: Record<Exam['status'], readonly { rel: string; next: ExamStatus }[]> = {
   requested: [{ rel: 'collect', next: 'collected' }],
   collected: [{ rel: 'analyze', next: 'in_analysis' }],
   in_analysis: [{ rel: 'report', next: 'completed' }],

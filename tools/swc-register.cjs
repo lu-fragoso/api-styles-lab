@@ -19,6 +19,7 @@ const { readFileSync } = require('node:fs')
 const swc = require('@swc/core')
 const jsc = require('./swc-options.cjs')
 
+/** @type {import('@swc/core').Options} */
 const SWC_OPTIONS = {
   jsc,
   // commonjs (não es6 como no vitest.config.ts) porque aqui o consumidor é o
@@ -33,5 +34,11 @@ const SWC_OPTIONS = {
 require.extensions['.ts'] = function compileTypescript(module, filename) {
   const source = readFileSync(filename, 'utf8')
   const { code } = swc.transformSync(source, { ...SWC_OPTIONS, filename })
-  module._compile(code, filename)
+  // `_compile` é API interna do Node e não existe no tipo `Module` do
+  // @types/node, mas é o que todo require hook usa para entregar o código já
+  // transpilado ao require() nativo. O cast declara isso em vez de escondê-lo.
+  const internal = /** @type {{ _compile(code: string, filename: string): unknown }} */ (
+    /** @type {unknown} */ (module)
+  )
+  internal._compile(code, filename)
 }

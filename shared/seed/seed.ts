@@ -52,7 +52,10 @@ function valuesFor(type: ExamType, i: number): Record<string, number> {
     case 'tsh':
       return { tsh: 1 + (i % 4) }
     case 'creatinine':
-      return { creatinine: 0.7 + (i % 6) / 10 }
+      // a divisão fica por último de propósito: `0.7 + (i % 6) / 10` soma dois
+      // floats e devolve 0.7999999999999999 quando i % 6 === 1 — sujeira de
+      // ponto flutuante que vazaria direto para o payload do benchmark.
+      return { creatinine: (7 + (i % 6)) / 10 }
   }
 }
 

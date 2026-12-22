@@ -1,14 +1,18 @@
 import { Module } from '@nestjs/common'
-import { ExamRepository } from '@shared/repositories'
+import { ExamRepository, PatientRepository } from '@shared/repositories'
 import { ExamsController } from './exams.controller'
+import { PatientsController } from './patients.controller'
 
 @Module({
-  controllers: [ExamsController],
+  controllers: [ExamsController, PatientsController],
   // factory explícita em vez de `providers: [ExamRepository]`: funcionar sem
   // construtor é um acidente, não uma garantia. Também evita decorar a classe
   // com @Injectable(), o que acoplaria shared/ ao @nestjs/common — shared/
   // precisa ficar livre de framework porque gRPC, GraphQL e WebSocket também
   // vão consumi-la.
-  providers: [{ provide: ExamRepository, useFactory: () => new ExamRepository() }],
+  providers: [
+    { provide: ExamRepository, useFactory: () => new ExamRepository() },
+    { provide: PatientRepository, useFactory: () => new PatientRepository() },
+  ],
 })
 export class AppModule {}

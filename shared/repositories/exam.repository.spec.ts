@@ -44,6 +44,11 @@ describe('ExamRepository', () => {
     })
     expect(created.status).toBe('requested')
     expect(created.result).toBeNull()
+    // literais, e não `expect.any(String)`: o id e a data de criação são o
+    // contrato de determinismo do repositório — trocar CREATION_DATE por
+    // `Date.now()`, ou o contador por um uuid, precisa quebrar aqui.
+    expect(created.id).toBe('EXM-00201')
+    expect(created.requestedAt).toBe('2026-01-01T00:00:00.000Z')
     expect(repo.list()).toHaveLength(TOTAL_EXAMS + 1)
   })
 
@@ -65,11 +70,11 @@ describe('ExamRepository', () => {
     const items = repo.list({ status: 'completed' })
     const target = items[0]
     target.status = 'requested'
-    target.result!.notes = 'mutado por fora'
+    target.result!.notes = 'mutated from outside'
 
     const stored = repo.get(target.id)!
     expect(stored.status).toBe('completed')
-    expect(stored.result!.notes).not.toBe('mutado por fora')
+    expect(stored.result!.notes).not.toBe('mutated from outside')
   })
 
   it('does not adopt the caller object on patch', () => {
@@ -77,7 +82,7 @@ describe('ExamRepository', () => {
       result: { values: { glucose: 1 }, notes: 'original', reportedBy: 'CRM-10000' },
     }
     repo.patch('EXM-00004', payload)
-    payload.result.notes = 'mutado depois'
+    payload.result.notes = 'mutated afterwards'
 
     expect(repo.get('EXM-00004')!.result!.notes).toBe('original')
   })

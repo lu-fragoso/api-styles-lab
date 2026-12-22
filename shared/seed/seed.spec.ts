@@ -19,6 +19,21 @@ describe('deterministic seed', () => {
     expect(generateExams()).toEqual(generateExams())
   })
 
+  // Comparar duas chamadas no mesmo processo passa mesmo se as datas viessem do
+  // relógio: as duas leriam o mesmo instante. A asserção literal abaixo é a
+  // única que quebra se alguém trocar a data fixa por `new Date()`.
+  it('pins the first exam date to a literal, not to the clock', () => {
+    expect(generateExams()[0].requestedAt).toBe('2026-01-01T00:00:00.000Z')
+  })
+
+  it('emits no floating-point artifacts in result values', () => {
+    for (const exam of generateExams()) {
+      for (const value of Object.values(exam.result?.values ?? {})) {
+        expect(value).toBe(Number(value.toFixed(2)))
+      }
+    }
+  })
+
   it('references only existing patients and practitioners', () => {
     const patients = new Set(generatePatients().map((p) => p.id))
     const crms = new Set(generatePractitioners().map((p) => p.crm))

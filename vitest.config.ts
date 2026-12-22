@@ -7,7 +7,6 @@ import jsc from './tools/swc-options.cjs'
 
 export default defineConfig({
   test: {
-    globals: true,
     environment: 'node',
     include: ['**/*.spec.ts'],
   },

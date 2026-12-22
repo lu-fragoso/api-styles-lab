@@ -1,7 +1,17 @@
-import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common'
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  Patch,
+  Query,
+} from '@nestjs/common'
 import type { ExamStatus } from '@shared/domain'
+import { EXAM_STATUSES } from '@shared/domain'
 import { ExamRepository } from '@shared/repositories'
-import { withLinks, type ExamWithLinks, type Link } from './hateoas'
+import { TRANSITIONS, withLinks, type ExamWithLinks, type Link } from './hateoas'
 
 interface Collection {
   items: ExamWithLinks[]
@@ -9,26 +19,60 @@ interface Collection {
   _links: Link[]
 }
 
+// Guards repetidos do nível 2 de propósito: o nível 3 é uma cópia independente
+// do nível 2, e extrair uma base comum apagaria justamente a diferença que os
+// dois diretórios existem para mostrar. EXAM_STATUSES continua sendo a fonte
+// única dos valores (shared/domain/exam.ts).
+function isExamStatus(value: unknown): value is ExamStatus {
+  return typeof value === 'string' && (EXAM_STATUSES as readonly string[]).includes(value)
+}
+
+// `?limit=abc` vira NaN, e `slice(0, NaN)` devolve lista vazia com 200 — ou
+// seja, a query errada se passaria por "nenhum resultado". String vazia é
+// Number('') === 0, que também não é um limite que alguém quis pedir.
+function parseLimit(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined
+  const parsed = Number(value)
+  if (value.trim() === '' || !Number.isInteger(parsed) || parsed < 0) {
+    throw new BadRequestException(`invalid limit: ${value}`)
+  }
+  return parsed
+}
+
 @Controller('exams')
 export class ExamsController {
   constructor(private readonly repo: ExamRepository) {}
 
+  // A superfície de filtro é a mesma do nível 2 (patientId, status, limit) de
+  // propósito: o benchmark compara os dois com a mesma query, e um filtro a
+  // menos aqui faria `?patientId=PAT-0001` devolver 10 exames do nível 2 e 200
+  // do nível 3 — uma diferença de payload de 20x que seria creditada ao
+  // overhead do HATEOAS.
   @Get()
   list(
-    @Query('status') status?: ExamStatus,
+    @Query('patientId') patientId?: string,
+    @Query('status') status?: string,
     @Query('limit') limit?: string,
   ): Collection {
-    const items = this.repo
-      .list({ status, limit: limit === undefined ? undefined : Number(limit) })
-      .map(withLinks)
+    if (status !== undefined && !isExamStatus(status)) {
+      throw new BadRequestException(`invalid status: ${status}`)
+    }
+    const parsedLimit = parseLimit(limit)
+
+    // `total` conta a coleção filtrada inteira, antes do limite. Com
+    // `total: items.length`, `?limit=10` reportaria `total: 10` para 200
+    // exames e o cliente não teria como saber que existe mais coisa.
+    const matching = this.repo.list({ patientId, status })
+    const page = parsedLimit === undefined ? matching : matching.slice(0, parsedLimit)
 
     return {
-      items,
-      total: items.length,
-      // Nível 3 demonstra HATEOAS só no caminho de leitura: não há endpoint
-      // de escrita neste controller, então a coleção não anuncia `create`
-      // (anunciar uma affordance inexistente é o anti-padrão que HATEOAS
-      // promete eliminar).
+      items: page.map(withLinks),
+      total: matching.length,
+      // A coleção anuncia só `self`: a única escrita deste nível é a transição
+      // de estado de um exame, que é affordance do item e já aparece nos
+      // `_links` dele. Não existe `POST /exams` aqui, então a coleção não
+      // anuncia `create` — anunciar uma affordance inexistente é o anti-padrão
+      // que HATEOAS promete eliminar.
       _links: [{ rel: 'self', href: '/exams', method: 'GET' }],
     }
   }
@@ -38,5 +82,35 @@ export class ExamsController {
     const exam = this.repo.get(id)
     if (exam === undefined) throw new NotFoundException(`Exam ${id} not found`)
     return withLinks(exam)
+  }
+
+  // Destino dos links de fluxo (`collect`, `analyze`, `report`) que o GET
+  // anuncia. A legalidade da transição é decidida por TRANSITIONS — a mesma
+  // tabela que gera o link —, então o que o servidor oferece e o que ele
+  // aceita não têm como divergir.
+  @Patch(':id/status')
+  updateStatus(@Param('id') id: string, @Body() body: { status?: unknown }): ExamWithLinks {
+    const exam = this.repo.get(id)
+    if (exam === undefined) throw new NotFoundException(`Exam ${id} not found`)
+
+    const { status } = body
+    if (!isExamStatus(status)) {
+      throw new BadRequestException(`invalid status: ${String(status)}`)
+    }
+
+    const allowed = TRANSITIONS[exam.status]
+    if (!allowed.some((transition) => transition.next === status)) {
+      throw new BadRequestException(
+        allowed.length === 0
+          ? `exam ${id} is ${exam.status} and accepts no further status transition`
+          : `illegal transition from ${exam.status} to ${status}: the only allowed next status is ${allowed
+              .map((transition) => transition.next)
+              .join(', ')}`,
+      )
+    }
+
+    const updated = this.repo.patch(id, { status })
+    if (updated === undefined) throw new NotFoundException(`Exam ${id} not found`)
+    return withLinks(updated)
   }
 }

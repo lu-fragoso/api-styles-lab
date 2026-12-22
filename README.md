@@ -1,5 +1,7 @@
 # API Styles Lab
 
+[![CI](https://github.com/lu-fragoso/api-styles-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/lu-fragoso/api-styles-lab/actions/workflows/ci.yml)
+
 > O mesmo recurso exposto em quatro estilos de API, medido lado a lado.
 > **Status:** REST implementado nos quatro níveis de Richardson. gRPC, GraphQL, WebSocket e benchmark pendentes.
 
@@ -24,18 +26,18 @@ Um recurso só, quatro fluxos, quatro vencedores diferentes.
 
 ## O controle metodológico
 
-**Os quatro estilos compartilham o mesmo domínio e o mesmo seed de dados**, em `shared/`.
+**Os quatro estilos compartilham o mesmo domínio e o mesmo seed de dados**, em `shared/` — entidades, ciclo de vida e garantia de determinismo estão em [`docs/dominio.md`](docs/dominio.md).
 
 Este é o ponto mais importante do repositório. Se cada implementação tiver sua própria camada de dados, o benchmark mede **a camada de dados** e não o estilo de API — e a conclusão vira ruído com aparência de rigor. Com o domínio fixo, a única variável é o transporte. É a diferença entre medição e alegação.
 
-## Alternativas implementadas
+## As quatro alternativas
 
-| Pasta | Estilo | O que demonstra |
-|---|---|---|
-| `01-rest/` | REST sobre HTTP | Os quatro níveis do **Modelo de Maturidade de Richardson** — do nível 0 (sem convenção de URL) ao nível 3 (HATEOAS), cada nível num subdiretório |
-| `02-grpc/` | RPC | Contrato em Protocol Buffers sobre HTTP/2 |
-| `03-graphql/` | GraphQL | Schema com tipos aninhados; o cliente define a forma da resposta |
-| `04-websocket/` | WebSocket | Canal full-duplex sobre uma única conexão TCP |
+| Pasta | Estilo | Status | O que demonstra |
+|---|---|---|---|
+| `01-rest/` | REST sobre HTTP | **Implementado** | Os quatro níveis do **Modelo de Maturidade de Richardson** — do nível 0 (sem convenção de URL) ao nível 3 (HATEOAS), cada nível num subdiretório |
+| `02-grpc/` | RPC | Pendente | Contrato em Protocol Buffers sobre HTTP/2 |
+| `03-graphql/` | GraphQL | Pendente | Schema com tipos aninhados; o cliente define a forma da resposta |
+| `04-websocket/` | WebSocket | Pendente | Canal full-duplex sobre uma única conexão TCP |
 
 ## Como a decisão será medida
 
@@ -104,7 +106,13 @@ Os quatro níveis de maturidade REST sobem simultaneamente:
 | 0 | 3000 | Endpoint único (`POST /api`); HTTP como túnel, a ação vai no body |
 | 1 | 3001 | Recursos com URL própria (`/exams/list`, `/exams/get`); verbo único (POST) |
 | 2 | 3002 | Verbos HTTP e códigos de status corretos (GET/POST/PUT/PATCH/DELETE) |
-| 3 | 3003 | Leitura com HATEOAS: cada exame expõe `_links` com as transições de estado disponíveis |
+| 3 | 3003 | HATEOAS: cada exame expõe `_links` com as transições de estado disponíveis — e todo link anunciado resolve |
+
+Para subir um nível só, sem Docker:
+
+```bash
+yarn start:rest:2   # nível 2 em http://localhost:3002
+```
 
 Comparação direta:
 
@@ -113,4 +121,19 @@ curl http://localhost:3002/exams/EXM-00001   # sem _links
 curl http://localhost:3003/exams/EXM-00001   # com _links
 ```
 
-Testes: `yarn test` (40 testes)
+No nível 3, o `_links` traz href, método e status alvo da próxima transição — o
+cliente não precisa de documentação para dar o próximo passo, só seguir o link:
+
+```bash
+curl -X PATCH http://localhost:3003/exams/EXM-00001/status \
+  -H 'Content-Type: application/json' -d '{"status":"collected"}'
+# 200 - e os _links da resposta agora oferecem `analyze`, não mais `collect`
+
+curl -X PATCH http://localhost:3003/exams/EXM-00001/status \
+  -H 'Content-Type: application/json' -d '{"status":"completed"}'
+# 400 - transição ilegal a partir de `collected`; a mensagem diz qual é a legal
+
+curl http://localhost:3003/patients/PAT-0001   # o rel `patient` também resolve
+```
+
+Testes: `yarn test` (57 testes)
