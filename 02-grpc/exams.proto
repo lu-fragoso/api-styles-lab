@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+package exams;
+
+// Enums do Protobuf exigem um valor zero. Ele existe para representar
+// "campo ausente" na codificação e nunca deve aparecer no domínio — o
+// mapeamento rejeita UNSPECIFIED em vez de traduzir para algo plausível.
+enum ExamStatus {
+  EXAM_STATUS_UNSPECIFIED = 0;
+  EXAM_STATUS_REQUESTED = 1;
+  EXAM_STATUS_COLLECTED = 2;
+  EXAM_STATUS_IN_ANALYSIS = 3;
+  EXAM_STATUS_COMPLETED = 4;
+}
+
+enum ExamType {
+  EXAM_TYPE_UNSPECIFIED = 0;
+  EXAM_TYPE_BLOOD_COUNT = 1;
+  EXAM_TYPE_GLUCOSE = 2;
+  EXAM_TYPE_CHOLESTEROL = 3;
+  EXAM_TYPE_TSH = 4;
+  EXAM_TYPE_CREATININE = 5;
+}
+
+message ExamResult {
+  map<string, double> values = 1;
+  optional string notes = 2;
+  string reported_by = 3;
+}
+
+message Exam {
+  string id = 1;
+  string patient_id = 2;
+  string requester_crm = 3;
+  ExamType type = 4;
+  ExamStatus status = 5;
+  string requested_at = 6;
+  optional string completed_at = 7;
+  optional ExamResult result = 8;
+}
+
+message GetExamRequest {
+  string id = 1;
+}
+
+message ListExamsRequest {
+  optional string patient_id = 1;
+  optional ExamStatus status = 2;
+  optional int32 limit = 3;
+}
+
+message ListExamsResponse {
+  repeated Exam items = 1;
+  int32 total = 2;
+}
+
+message RequestExamRequest {
+  string patient_id = 1;
+  string requester_crm = 2;
+  ExamType type = 3;
+}
+
+service ExamsService {
+  rpc GetExam (GetExamRequest) returns (Exam);
+  rpc ListExams (ListExamsRequest) returns (ListExamsResponse);
+  rpc RequestExam (RequestExamRequest) returns (Exam);
+}

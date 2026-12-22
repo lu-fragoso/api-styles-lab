@@ -15,5 +15,12 @@
     "types": ["node"],
     "paths": { "@shared/*": ["./shared/*"] }
   },
-  "include": ["shared/**/*", "01-rest/**/*", "tools/**/*", "vitest.config.ts"]
+  "include": [
+    "shared/**/*",
+    "01-rest/**/*",
+    "02-grpc/**/*",
+    "benchmark/**/*",
+    "tools/**/*",
+    "vitest.config.ts"
+  ]
 }
