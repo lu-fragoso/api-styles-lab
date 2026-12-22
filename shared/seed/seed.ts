@@ -1,97 +1,97 @@
 import type {
-  Exame,
-  Paciente,
-  Profissional,
-  ResultadoExame,
-  Sexo,
-  StatusExame,
-  TipoExame,
+  Exam,
+  Patient,
+  Practitioner,
+  ExamResult,
+  Sex,
+  ExamStatus,
+  ExamType,
 } from '@shared/domain'
 
-export const TOTAL_PROFISSIONAIS = 5
-export const TOTAL_PACIENTES = 20
-export const TOTAL_EXAMES = 200
+export const TOTAL_PRACTITIONERS = 5
+export const TOTAL_PATIENTS = 20
+export const TOTAL_EXAMS = 200
 
-const TIPOS: TipoExame[] = ['hemograma', 'glicemia', 'colesterol', 'tsh', 'creatinina']
-const STATUS: StatusExame[] = ['solicitado', 'coletado', 'em_analise', 'concluido']
-const SEXOS: Sexo[] = ['feminino', 'masculino', 'outro']
-const ESPECIALIDADES = [
-  'Clinica Geral',
-  'Cardiologia',
-  'Endocrinologia',
-  'Nefrologia',
-  'Hematologia',
+const TYPES: ExamType[] = ['blood_count', 'glucose', 'cholesterol', 'tsh', 'creatinine']
+const STATUS: ExamStatus[] = ['requested', 'collected', 'in_analysis', 'completed']
+const SEXES: Sex[] = ['female', 'male', 'other']
+const SPECIALTIES = [
+  'General Practice',
+  'Cardiology',
+  'Endocrinology',
+  'Nephrology',
+  'Hematology',
 ]
-const CONVENIOS = ['Particular', 'Unimed', 'Bradesco Saude', 'SulAmerica']
+const INSURANCES = ['Self-pay', 'Unimed', 'Bradesco Saude', 'SulAmerica']
 
-const DIA_MS = 86_400_000
-const INICIO_MS = Date.parse('2026-01-01T00:00:00.000Z')
+const DAY_MS = 86_400_000
+const START_MS = Date.parse('2026-01-01T00:00:00.000Z')
 
 /** Todos os valores derivam do índice. Sem aleatoriedade, sem relógio. */
-const iso = (dias: number): string => new Date(INICIO_MS + dias * DIA_MS).toISOString()
+const iso = (days: number): string => new Date(START_MS + days * DAY_MS).toISOString()
 
-const pad = (n: number, largura: number): string => String(n).padStart(largura, '0')
+const pad = (n: number, width: number): string => String(n).padStart(width, '0')
 
-export function gerarProfissionais(): Profissional[] {
-  return Array.from({ length: TOTAL_PROFISSIONAIS }, (_, i) => ({
+export function generatePractitioners(): Practitioner[] {
+  return Array.from({ length: TOTAL_PRACTITIONERS }, (_, i) => ({
     crm: `CRM-${pad(10_000 + i, 5)}`,
-    nome: `Profissional ${i + 1}`,
-    especialidade: ESPECIALIDADES[i % ESPECIALIDADES.length],
+    name: `Practitioner ${i + 1}`,
+    specialty: SPECIALTIES[i % SPECIALTIES.length],
   }))
 }
 
-export function gerarPacientes(): Paciente[] {
-  return Array.from({ length: TOTAL_PACIENTES }, (_, i) => ({
-    id: `PAC-${pad(i + 1, 4)}`,
-    nome: `Paciente ${i + 1}`,
-    nascimento: iso(-((20 + i) * 365)).slice(0, 10),
-    sexo: SEXOS[i % SEXOS.length],
-    convenio: CONVENIOS[i % CONVENIOS.length],
+export function generatePatients(): Patient[] {
+  return Array.from({ length: TOTAL_PATIENTS }, (_, i) => ({
+    id: `PAT-${pad(i + 1, 4)}`,
+    name: `Patient ${i + 1}`,
+    birthDate: iso(-((20 + i) * 365)).slice(0, 10),
+    sex: SEXES[i % SEXES.length],
+    insurance: INSURANCES[i % INSURANCES.length],
   }))
 }
 
-function valoresDe(tipo: TipoExame, i: number): Record<string, number> {
-  switch (tipo) {
-    case 'hemograma':
-      return { hemoglobina: 12 + (i % 5), leucocitos: 5000 + (i % 10) * 250 }
-    case 'glicemia':
-      return { jejum: 80 + (i % 40) }
-    case 'colesterol':
+function valuesFor(type: ExamType, i: number): Record<string, number> {
+  switch (type) {
+    case 'blood_count':
+      return { hemoglobin: 12 + (i % 5), leukocytes: 5000 + (i % 10) * 250 }
+    case 'glucose':
+      return { fasting: 80 + (i % 40) }
+    case 'cholesterol':
       return { total: 150 + (i % 60), hdl: 40 + (i % 20), ldl: 90 + (i % 50) }
     case 'tsh':
       return { tsh: 1 + (i % 4) }
-    case 'creatinina':
-      return { creatinina: 0.7 + (i % 6) / 10 }
+    case 'creatinine':
+      return { creatinine: 0.7 + (i % 6) / 10 }
   }
 }
 
-export function gerarExames(): Exame[] {
-  const profissionais = gerarProfissionais()
-  const pacientes = gerarPacientes()
+export function generateExams(): Exam[] {
+  const practitioners = generatePractitioners()
+  const patients = generatePatients()
 
-  return Array.from({ length: TOTAL_EXAMES }, (_, i) => {
-    const tipo = TIPOS[i % TIPOS.length]
+  return Array.from({ length: TOTAL_EXAMS }, (_, i) => {
+    const type = TYPES[i % TYPES.length]
     const status = STATUS[i % STATUS.length]
-    const concluido = status === 'concluido'
-    const laudadoPor = profissionais[(i + 2) % TOTAL_PROFISSIONAIS].crm
+    const isCompleted = status === 'completed'
+    const reportedBy = practitioners[(i + 2) % TOTAL_PRACTITIONERS].crm
 
-    const resultado: ResultadoExame | null = concluido
+    const result: ExamResult | null = isCompleted
       ? {
-          valores: valoresDe(tipo, i),
-          observacoes: i % 7 === 0 ? 'Repetir em 30 dias.' : null,
-          laudadoPor,
+          values: valuesFor(type, i),
+          notes: i % 7 === 0 ? 'Repeat in 30 days.' : null,
+          reportedBy,
         }
       : null
 
     return {
-      id: `EXA-${pad(i + 1, 5)}`,
-      pacienteId: pacientes[i % TOTAL_PACIENTES].id,
-      solicitanteCrm: profissionais[i % TOTAL_PROFISSIONAIS].crm,
-      tipo,
+      id: `EXM-${pad(i + 1, 5)}`,
+      patientId: patients[i % TOTAL_PATIENTS].id,
+      requesterCrm: practitioners[i % TOTAL_PRACTITIONERS].crm,
+      type,
       status,
-      solicitadoEm: iso(i),
-      concluidoEm: concluido ? iso(i + 2) : null,
-      resultado,
+      requestedAt: iso(i),
+      completedAt: isCompleted ? iso(i + 2) : null,
+      result,
     }
   })
 }

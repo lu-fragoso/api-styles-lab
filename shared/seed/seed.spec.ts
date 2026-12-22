@@ -1,47 +1,47 @@
 import { describe, expect, it } from 'vitest'
 import {
-  TOTAL_EXAMES,
-  TOTAL_PACIENTES,
-  TOTAL_PROFISSIONAIS,
-  gerarExames,
-  gerarPacientes,
-  gerarProfissionais,
+  TOTAL_EXAMS,
+  TOTAL_PATIENTS,
+  TOTAL_PRACTITIONERS,
+  generateExams,
+  generatePatients,
+  generatePractitioners,
 } from '@shared/seed/seed'
 
-describe('seed determinístico', () => {
-  it('gera a quantidade declarada de cada entidade', () => {
-    expect(gerarProfissionais()).toHaveLength(TOTAL_PROFISSIONAIS)
-    expect(gerarPacientes()).toHaveLength(TOTAL_PACIENTES)
-    expect(gerarExames()).toHaveLength(TOTAL_EXAMES)
+describe('deterministic seed', () => {
+  it('generates the declared amount of each entity', () => {
+    expect(generatePractitioners()).toHaveLength(TOTAL_PRACTITIONERS)
+    expect(generatePatients()).toHaveLength(TOTAL_PATIENTS)
+    expect(generateExams()).toHaveLength(TOTAL_EXAMS)
   })
 
-  it('produz exatamente o mesmo resultado em chamadas sucessivas', () => {
-    expect(gerarExames()).toEqual(gerarExames())
+  it('produces identical output on successive calls', () => {
+    expect(generateExams()).toEqual(generateExams())
   })
 
-  it('referencia apenas pacientes e profissionais existentes', () => {
-    const pacientes = new Set(gerarPacientes().map((p) => p.id))
-    const crms = new Set(gerarProfissionais().map((p) => p.crm))
-    for (const exame of gerarExames()) {
-      expect(pacientes.has(exame.pacienteId)).toBe(true)
-      expect(crms.has(exame.solicitanteCrm)).toBe(true)
+  it('references only existing patients and practitioners', () => {
+    const patients = new Set(generatePatients().map((p) => p.id))
+    const crms = new Set(generatePractitioners().map((p) => p.crm))
+    for (const exam of generateExams()) {
+      expect(patients.has(exam.patientId)).toBe(true)
+      expect(crms.has(exam.requesterCrm)).toBe(true)
     }
   })
 
-  it('preenche resultado somente em exames concluídos', () => {
-    for (const exame of gerarExames()) {
-      if (exame.status === 'concluido') {
-        expect(exame.resultado).not.toBeNull()
-        expect(exame.concluidoEm).not.toBeNull()
+  it('populates result only on completed exams', () => {
+    for (const exam of generateExams()) {
+      if (exam.status === 'completed') {
+        expect(exam.result).not.toBeNull()
+        expect(exam.completedAt).not.toBeNull()
       } else {
-        expect(exame.resultado).toBeNull()
-        expect(exame.concluidoEm).toBeNull()
+        expect(exam.result).toBeNull()
+        expect(exam.completedAt).toBeNull()
       }
     }
   })
 
-  it('gera ao menos 50 exames concluídos, suficientes para o cenário B do benchmark', () => {
-    const concluidos = gerarExames().filter((e) => e.status === 'concluido')
-    expect(concluidos.length).toBeGreaterThanOrEqual(50)
+  it('generates at least 50 completed exams, enough for benchmark scenario B', () => {
+    const completed = generateExams().filter((e) => e.status === 'completed')
+    expect(completed.length).toBeGreaterThanOrEqual(50)
   })
 })

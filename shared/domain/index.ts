@@ -1,2 +1,2 @@
-export * from './exame'
-export * from './pessoas'
+export * from './exam'
+export * from './people'
