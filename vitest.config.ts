@@ -1,6 +1,9 @@
 import { resolve } from 'node:path'
 import swc from 'unplugin-swc'
 import { defineConfig } from 'vitest/config'
+// fonte única das opções de parser/transform do swc, compartilhada com
+// tools/swc-register.cjs — ver aquele arquivo para o porquê.
+import jsc from './tools/swc-options.cjs'
 
 export default defineConfig({
   test: {
@@ -16,11 +19,7 @@ export default defineConfig({
   plugins: [
     swc.vite({
       module: { type: 'es6' },
-      jsc: {
-        target: 'es2022',
-        parser: { syntax: 'typescript', decorators: true },
-        transform: { legacyDecorator: true, decoratorMetadata: true },
-      },
+      jsc,
     }),
   ],
 })
