@@ -9,6 +9,25 @@ Quando um sistema precisa expor dados para outro, a pergunta não é "REST ou Gr
 
 Este lab implementa o **mesmo recurso** quatro vezes, para que a comparação seja sobre o estilo e não sobre o domínio.
 
+## O recurso: exame laboratorial
+
+Escolhido porque cada estilo tem um fluxo em que genuinamente vence e outro em que sofre — o que torna a conclusão defensável em vez de arbitrária:
+
+| Operação | Estilo que vence | Razão |
+|---|---|---|
+| Ler / listar exames | **REST** | Recurso identificável por URL; CRUD puro |
+| Solicitar exame | **gRPC** | É um comando, não um recurso; contrato forte |
+| Visão composta: exame + paciente + médico + 3 anteriores | **GraphQL** | REST exige ~6 idas e voltas; GraphQL resolve em uma |
+| "Resultado ficou pronto" | **WebSocket** | O servidor empurra; o cliente não fica perguntando |
+
+Um recurso só, quatro fluxos, quatro vencedores diferentes.
+
+## O controle metodológico
+
+**Os quatro estilos compartilham o mesmo domínio e o mesmo seed de dados**, em `shared/`.
+
+Este é o ponto mais importante do repositório. Se cada implementação tiver sua própria camada de dados, o benchmark mede **a camada de dados** e não o estilo de API — e a conclusão vira ruído com aparência de rigor. Com o domínio fixo, a única variável é o transporte. É a diferença entre medição e alegação.
+
 ## Alternativas implementadas
 
 | Pasta | Estilo | O que demonstra |
@@ -22,12 +41,18 @@ Este lab implementa o **mesmo recurso** quatro vezes, para que a comparação se
 
 Opinião sem número é slide. Este repositório mede:
 
-- **Latência** — p50 e p95 sob carga, por estilo
-- **Tamanho do payload** — bytes trafegados para a mesma informação útil
-- **Número de requisições** para montar uma visão composta (é aqui que GraphQL costuma ganhar e REST costuma sangrar)
-- **Custo de evoluir** — adicionar um campo novo quebra clientes existentes? Quantos arquivos mudam?
+| Cenário | O que expõe |
+|---|---|
+| **A** — ler 1 exame | Linha de base; overhead puro de cada protocolo |
+| **B** — listar 50 exames | Tamanho de payload (JSON vs Protobuf) |
+| **C** — visão composta | Número de idas e voltas. É aqui que REST sangra e GraphQL justifica sua existência |
+| **D** — notificar resultado | Latência do evento: WebSocket vs polling REST |
 
-Os resultados ficam versionados em `benchmark/`, com o script que os gerou. Resultado sem script reproduzível não é medição, é alegação.
+Métricas: latência **p50 e p95**, bytes trafegados, número de round-trips, uso de CPU. Ferramenta: **k6**.
+
+O cenário C é o que carrega o repositório — é onde a diferença deixa de ser percentual e vira ordem de grandeza.
+
+Os resultados ficam versionados em `benchmark/results/`, com o script que os gerou. Resultado sem script reproduzível não é medição, é alegação.
 
 ## A decisão registrada
 
@@ -45,18 +70,23 @@ Este lab é a **fundação de evidência** do [`hospital-integration`](../hospit
 
 ## Roadmap
 
-- [ ] Definir o recurso de domínio único usado pelos quatro estilos
+- [ ] `shared/` — domínio do exame e seed de dados, usados pelos quatro estilos
 - [ ] `01-rest` — níveis 0 a 3 de Richardson
 - [ ] `02-grpc` — contrato `.proto` e servidor
 - [ ] `03-graphql` — schema e resolvers
 - [ ] `04-websocket` — canal de eventos
-- [ ] `benchmark/` — script de carga e resultados versionados
+- [ ] `benchmark/` — os 4 cenários em k6, com resultados versionados
 - [ ] `docs/adr-001` — decisão final
 - [ ] `docker-compose.yml` — subir tudo com um comando
 
+## Explicitamente fora de escopo
+
+- **Persistência real** — repositório em memória. Banco adiciona variável sem adicionar argumento, e a demonstração de persistência fica no [`hospital-integration`](../hospital-integration).
+- **Autenticação** — aqui só poluiria a medição com overhead idêntico nos quatro estilos. Também fica no `hospital-integration`.
+
 ## Stack
 
-TypeScript · Node.js · NestJS
+TypeScript · Node.js · NestJS · **Yarn 4**
 
 ## Como rodar
 
