@@ -1,0 +1,52 @@
+services:
+  # Só este serviço declara `build:`. Os outros três apontam para a mesma
+  # `image:` sem `build:` próprio — assim o Compose builda uma única vez.
+  #
+  # A alternativa óbvia (os quatro com `build: .` + a mesma `image:`) foi
+  # testada e descartada: nesta versão do Compose (v5, builder baseado em
+  # `buildx bake`), os quatro serviços disputam a mesma tag em paralelo e o
+  # build falha de forma intermitente com
+  # `failed to solve: image "...:local": already exists` — reproduzido em
+  # 5 de 6 tentativas a partir de uma imagem limpa (3 de 3 com
+  # `COMPOSE_BAKE=false`, 2 de 3 com o builder padrão). A falha não é
+  # exclusiva do modo bake — `COMPOSE_BAKE=false` foi cogitado como correção
+  # mais simples e descartado por ser, na prática, pior (3/3 falhas), então
+  # não foi adotado nem como alternativa condicional.
+  #
+  # Custo desta solução: os três serviços abaixo dependem de `rest-nivel-0`
+  # via `depends_on`. Duas consequências a ter em mente:
+  #   1. `docker compose up rest-nivel-2` sozinho também sobe o `rest-nivel-0`
+  #      e ocupa a porta 3000, mesmo que ninguém tenha pedido esse serviço.
+  #   2. `docker compose up rest-nivel-2 --no-deps` numa máquina que nunca
+  #      buildou a imagem falha com `pull access denied` — parece erro de
+  #      autenticação de registry, mas é só a ausência da imagem local; a
+  #      correção é buildar o dono (`rest-nivel-0`) primeiro, não logar em
+  #      lugar nenhum. Com um único dono do `build:`, não há concorrência
+  #      para disputar a tag: a imagem é construída uma vez e os outros
+  #      serviços apenas a referenciam.
+  rest-nivel-0:
+    build: .
+    image: api-styles-lab:local
+    command: yarn start:rest:0
+    ports: ["3000:3000"]
+
+  rest-nivel-1:
+    image: api-styles-lab:local
+    command: yarn start:rest:1
+    ports: ["3001:3001"]
+    depends_on:
+      - rest-nivel-0
+
+  rest-nivel-2:
+    image: api-styles-lab:local
+    command: yarn start:rest:2
+    ports: ["3002:3002"]
+    depends_on:
+      - rest-nivel-0
+
+  rest-nivel-3:
+    image: api-styles-lab:local
+    command: yarn start:rest:3
+    ports: ["3003:3003"]
+    depends_on:
+      - rest-nivel-0

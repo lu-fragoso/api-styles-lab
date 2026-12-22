@@ -1,7 +1,7 @@
 # API Styles Lab
 
 > O mesmo recurso exposto em quatro estilos de API, medido lado a lado.
-> **Status:** planejamento — ainda sem implementação.
+> **Status:** REST implementado nos quatro níveis de Richardson. gRPC, GraphQL, WebSocket e benchmark pendentes.
 
 ## A decisão que este repositório investiga
 
@@ -70,14 +70,14 @@ Este lab é a **fundação de evidência** do [`hospital-integration`](../hospit
 
 ## Roadmap
 
-- [ ] `shared/` — domínio do exame e seed de dados, usados pelos quatro estilos
-- [ ] `01-rest` — níveis 0 a 3 de Richardson
+- [x] `shared/` — domínio do exame e seed de dados, usados pelos quatro estilos
+- [x] `01-rest` — níveis 0 a 3 de Richardson
 - [ ] `02-grpc` — contrato `.proto` e servidor
 - [ ] `03-graphql` — schema e resolvers
 - [ ] `04-websocket` — canal de eventos
 - [ ] `benchmark/` — os 4 cenários em k6, com resultados versionados
 - [ ] `docs/adr-001` — decisão final
-- [ ] `docker-compose.yml` — subir tudo com um comando
+- [x] `docker-compose.yml` — subir tudo com um comando
 
 ## Explicitamente fora de escopo
 
@@ -90,4 +90,27 @@ TypeScript · Node.js · NestJS · **Yarn 4**
 
 ## Como rodar
 
-Ainda não aplicável — o repositório está na fase de definição de escopo.
+Requisitos: Node 24+, Yarn 4 (via corepack) e Docker.
+
+```bash
+yarn install
+docker compose up --build
+```
+
+Os quatro níveis de maturidade REST sobem simultaneamente:
+
+| Nível | Porta | Característica |
+|---|---|---|
+| 0 | 3000 | Endpoint único (`POST /api`); HTTP como túnel, a ação vai no body |
+| 1 | 3001 | Recursos com URL própria (`/exams/list`, `/exams/get`); verbo único (POST) |
+| 2 | 3002 | Verbos HTTP e códigos de status corretos (GET/POST/PUT/PATCH/DELETE) |
+| 3 | 3003 | Leitura com HATEOAS: cada exame expõe `_links` com as transições de estado disponíveis |
+
+Comparação direta:
+
+```bash
+curl http://localhost:3002/exams/EXM-00001   # sem _links
+curl http://localhost:3003/exams/EXM-00001   # com _links
+```
+
+Testes: `yarn test` (40 testes)

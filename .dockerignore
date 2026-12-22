@@ -1,0 +1,9 @@
+# O Docker não lê .gitignore, então este arquivo repete o que importa para
+# o contexto de build: o Dockerfile só copia seletivamente (ver Dockerfile),
+# mas sem isto o daemon ainda recebe e transfere tudo abaixo a cada build.
+node_modules
+.git
+.superpowers
+.yarn/cache
+dist
+coverage
