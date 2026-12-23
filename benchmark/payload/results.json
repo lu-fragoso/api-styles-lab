@@ -89,7 +89,10 @@
     "scenarioAOverheadBytes": 33,
     "scenarioAOverheadPercentOfGap": 27,
     "scenarioBRatioWithoutNulls": 0.4501,
-    "scenarioBRatioWithoutNullsTopLevelOnly": 0.4436
+    "scenarioBRatioWithoutNullsTopLevelOnly": 0.4436,
+    "scenarioBOverheadBytes": 1384,
+    "scenarioBGapBytes": 6252,
+    "scenarioBOverheadPercentOfGap": 22.1
   },
   "mapField": {
     "note": "ratioWithoutResult vs ratioWithResult compara exames diferentes e portanto NAO isola o map (difere tambem em completedAt, reportedBy e nos nulos do JSON). O isolamento e ratioWithEmptyMap: o mesmo exame de withResultExamId com result.values vazio. byKeyCount mostra a tendencia por cardinalidade sobre exames reais do seed.",
@@ -126,7 +129,22 @@
     "maxPercent": 127.8,
     "maxExamId": "EXM-00194",
     "meanPercent": 103.8,
-    "medianPercent": 121.5
+    "medianPercent": 121.5,
+    "groups": [
+      {
+        "label": "completed",
+        "count": 50,
+        "minPercent": 42.4,
+        "maxPercent": 50.8
+      },
+      {
+        "label": "not completed",
+        "count": 150,
+        "minPercent": 119.4,
+        "maxPercent": 127.8
+      }
+    ],
+    "gapBetweenGroupsPercent": 68.6
   },
   "environment": {
     "node": "v24",

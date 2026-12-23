@@ -63,9 +63,9 @@ contra JSON, nos mesmos exames do seed.
 
 **A conclusão, em três linhas:** sem compressão, o Protobuf é **2,57× menor**
 que o JSON do nível 2 ao listar 50 exames. Ligando gzip nos dois lados, a
-vantagem cai para **~1,22×**. E cerca de **15%** da margem bruta não é mérito
-do protocolo — é um hábito do lado REST que qualquer API JSON abandona numa
-linha.
+vantagem cai para **~1,22×**. E **1.384 dos 6.252 bytes** de diferença —
+cerca de **22%** — não são mérito do protocolo: vêm de um hábito do lado
+REST que qualquer API JSON abandona numa linha.
 
 | Cenário | JSON (REST) | Protobuf (gRPC) | Razão |
 |---|---|---|---|
@@ -104,9 +104,13 @@ emite `"completedAt":null,"result":null` sempre que o exame não está
 completo; o `optional` do proto3 omite o campo de graça quando ele não está
 presente. Removendo os nulos do lado JSON (recursivamente, inclusive os
 aninhados dentro de `result`), a razão do cenário B sobe de 0,3892 para
-**0,4501** — um deslocamento relativo de **~15,6%**, quase seis vezes o
-deslocamento de ~2,7% que o envelope causou acima (0,0609 de ponto de
-razão contra 0,0105). O mecanismo importa: emitir `null` explícito para um
+**0,4501**. São **1.384 bytes** dos **6.252** que separam os dois lados no
+cenário B — **22,1%** da diferença inteira. (Em deslocamento relativo da
+razão isso dá **15,6%**, quase seis vezes os ~2,7% que o envelope causou
+acima: 0,0609 de ponto de razão contra 0,0105. São duas formas de medir a
+mesma coisa; a de bytes é a que responde "quanto da vantagem não é do
+protocolo", e é por isso que ela vai no resumo lá em cima.) O mecanismo
+importa: emitir `null` explícito para um
 campo ausente é uma escolha de implementação do nível 2, não uma exigência
 do JSON como formato — qualquer serialização REST pode parar de fazer isso
 numa linha
@@ -254,8 +258,8 @@ A resposta:
 
 Repare no que **não** está ali: `completedAt` e `result` sumiram em vez de
 virarem `null`. São `optional` no `.proto`, e um campo ausente não custa byte
-nenhum. É essa a assimetria que responde por ~15% da margem bruta medida
+nenhum. É essa a assimetria que responde por ~22% da diferença medida
 acima — e o mesmo `GET /exams/EXM-00001` no nível 2 do REST devolve
 `"completedAt":null,"result":null` por extenso.
 
-Testes: `yarn test` (94 testes)
+Testes: `yarn test` (97 testes)

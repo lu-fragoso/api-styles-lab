@@ -66,6 +66,13 @@ export interface NullFieldReport {
   scenarioAOverheadPercentOfGap: number
   scenarioBRatioWithoutNulls: number
   scenarioBRatioWithoutNullsTopLevelOnly: number
+  /** Os mesmos nulos do cenario B, em bytes e como fatia da diferenca entre
+   *  os dois lados. Existem porque "deslocamento relativo da razao" (15,6%)
+   *  e "fatia da vantagem" (22,1%) sao numeros diferentes da mesma coisa, e
+   *  apresentar um com o rotulo do outro ja aconteceu uma vez no README. */
+  scenarioBOverheadBytes: number
+  scenarioBGapBytes: number
+  scenarioBOverheadPercentOfGap: number
 }
 
 /** `map<string, double>` e dado, nao schema: a chave (`"hemoglobin"`,
@@ -105,6 +112,17 @@ export interface HateoasCostReport {
   maxExamId: string
   meanPercent: number
   medianPercent: number
+  /** A distribuicao e BIMODAL, nao uma faixa continua: exames concluidos
+   *  custam um terco do que os outros custam, e nao existe nada no meio. Os
+   *  dois grupos ficam gravados aqui, e nao so na prosa, porque este
+   *  documento ja publicou duas afirmacoes de distribuicao erradas — com os
+   *  numeros no artefato versionado, o `git diff --exit-code` do CI pega a
+   *  terceira. */
+  groups: { label: string; count: number; minPercent: number; maxPercent: number }[]
+  /** Distancia entre o topo do grupo barato e a base do grupo caro. Positivo
+   *  significa que nao ha um unico exame entre os dois modos — que e o que
+   *  torna a media inutil como descricao. */
+  gapBetweenGroupsPercent: number
 }
 
 /** Le a versao instalada de verdade (nunca escrita a mao), para que o
@@ -142,6 +160,23 @@ function protoTypes(): { Exam: SerializableType; ListExamsResponse: Serializable
   return {
     Exam: definition['exams.Exam'] as unknown as SerializableType,
     ListExamsResponse: definition['exams.ListExamsResponse'] as unknown as SerializableType,
+  }
+}
+
+/** Guarda do `scenario()`, exportada para poder ser testada: a funcao em si
+ *  e um closure sobre o seed e os tipos carregados, e nao da para chamar de
+ *  fora. Com `restShape: 'single'` e uma lista de 50, o lado JSON mediria um
+ *  exame contra 50 em Protobuf — e `sampleIds` listaria os 50, dizendo que
+ *  foi tudo comparado. */
+export function assertShapeMatchesList(
+  name: string,
+  restShape: 'single' | 'array',
+  length: number,
+): void {
+  if (restShape === 'single' && length !== 1) {
+    throw new Error(
+      `scenario '${name}': restShape 'single' needs exactly one exam, got ${length}`,
+    )
   }
 }
 
@@ -204,6 +239,11 @@ export function measurePayloads(): PayloadReport {
     list: (typeof exams)[number][],
     restShape: 'single' | 'array',
   ): ScenarioReport => {
+    // Sem esta guarda, `scenario('X', fifty, 'single')` mediria 1 exame em
+    // JSON contra 50 em Protobuf, com tudo verde e `sampleIds` listando os
+    // 50 em silencio. A lista unica resolveu "conjuntos diferentes"; isto
+    // resolve "quantidades diferentes", que e a mesma falha por outra porta.
+    assertShapeMatchesList(name, restShape, list.length)
     const restValue = restShape === 'single' ? list[0] : list
     const restJson = JSON.stringify(restValue)
     const restBytes = Buffer.byteLength(restJson, 'utf8')
@@ -266,6 +306,11 @@ export function measurePayloads(): PayloadReport {
     scenarioBRatioWithoutNullsTopLevelOnly: Number(
       (grpcBytesConcatenated / restBytesBTopLevelOnly).toFixed(4),
     ),
+    scenarioBOverheadBytes: restBytesB - restBytesBNoNulls,
+    scenarioBGapBytes: restBytesB - grpcBytesConcatenated,
+    scenarioBOverheadPercentOfGap: Number(
+      (((restBytesB - restBytesBNoNulls) / (restBytesB - grpcBytesConcatenated)) * 100).toFixed(1),
+    ),
   }
 
   // map<string, double>: ver o comentario da interface MapFieldReport.
@@ -315,7 +360,11 @@ export function measurePayloads(): PayloadReport {
   const costs = exams.map((exam) => {
     const plainBytes = jsonBytes(exam)
     const hateoasBytes = jsonBytes(withLinks(exam))
-    return { id: exam.id, percent: ((hateoasBytes - plainBytes) / plainBytes) * 100 }
+    return {
+      id: exam.id,
+      completed: exam.status === 'completed',
+      percent: ((hateoasBytes - plainBytes) / plainBytes) * 100,
+    }
   })
   const sortedByPercent = [...costs].sort((a, b) => a.percent - b.percent)
   // `Math.floor` + o ramo impar: com TOTAL_EXAMS impar, `sorted[n / 2]` seria
@@ -327,6 +376,19 @@ export function measurePayloads(): PayloadReport {
       ? (sortedByPercent[mid - 1].percent + sortedByPercent[mid].percent) / 2
       : sortedByPercent[mid].percent
   const meanPercent = costs.reduce((total, c) => total + c.percent, 0) / costs.length
+  // Os dois modos. O corte e `completed` porque e ele que muda as duas
+  // variaveis ao mesmo tempo: corpo maior no denominador (ganha completedAt
+  // e result inteiro) e menos links no numerador (estado terminal).
+  const completed = costs.filter((c) => c.completed).map((c) => c.percent)
+  const notCompleted = costs.filter((c) => !c.completed).map((c) => c.percent)
+  const group = (label: string, values: number[]): HateoasCostReport['groups'][number] => ({
+    label,
+    count: values.length,
+    minPercent: Number(Math.min(...values).toFixed(1)),
+    maxPercent: Number(Math.max(...values).toFixed(1)),
+  })
+  const groups = [group('completed', completed), group('not completed', notCompleted)]
+
   const hateoasCost: HateoasCostReport = {
     sampleSize: costs.length,
     minPercent: Number(sortedByPercent[0].percent.toFixed(1)),
@@ -335,6 +397,10 @@ export function measurePayloads(): PayloadReport {
     maxExamId: sortedByPercent[sortedByPercent.length - 1].id,
     meanPercent: Number(meanPercent.toFixed(1)),
     medianPercent: Number(medianPercent.toFixed(1)),
+    groups,
+    gapBetweenGroupsPercent: Number(
+      (Math.min(...notCompleted) - Math.max(...completed)).toFixed(1),
+    ),
   }
 
   const environment: EnvironmentReport = {

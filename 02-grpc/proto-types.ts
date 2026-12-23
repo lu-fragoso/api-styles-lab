@@ -8,6 +8,14 @@ export interface ProtoExamResult {
   reportedBy: string
 }
 
+/** Esta e a forma que ESTE servidor emite: `toProtoExam` e o unico produtor
+ *  no repositorio, e ele sempre escreve o nome declarado do enum. Por isso
+ *  `type` e `status` continuam `string` aqui, enquanto os tipos de REQUISICAO
+ *  foram alargados para `string | number` — la a entrada vem de um cliente
+ *  qualquer, aqui a saida vem de nos. A fronteira esta no consumidor:
+ *  `fromProtoExam` chama `fromProtoStatus`/`fromProtoType`, que aceitam os
+ *  dois casos, entao apontar `createExamsClient` para um servidor de outra
+ *  implementacao continua seguro em runtime. */
 export interface ProtoExam {
   id: string
   patientId: string

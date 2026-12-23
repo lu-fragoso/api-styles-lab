@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { measurePayloads } from './measure'
+import { assertShapeMatchesList, measurePayloads } from './measure'
 
 // Pinos do cenario B, declarados em cima para que o numero publicado no
 // README tenha um lugar obvio onde e afirmado.
@@ -110,7 +110,6 @@ describe('payload measurement', () => {
     // mistura quatro variaveis — por isso aquele par nao e "a prova".
     const { ratioWithResult, ratioWithEmptyMap, ratioWithoutResult } = report.mapField
     expect(ratioWithResult).toBeGreaterThan(ratioWithEmptyMap)
-    expect(ratioWithEmptyMap).toBeLessThan(ratioWithResult)
     // O delta controlado e MENOR que o delta entre os dois exames: a maior
     // parte da subida vem do payload de um exame concluido, nao do map.
     expect(ratioWithResult - ratioWithEmptyMap).toBeLessThan(
@@ -142,6 +141,47 @@ describe('payload measurement', () => {
     expect(Number.isFinite(report.hateoasCost.medianPercent)).toBe(true)
     expect(report.hateoasCost.medianPercent).toBeGreaterThan(report.hateoasCost.minPercent)
     expect(report.hateoasCost.medianPercent).toBeLessThan(report.hateoasCost.maxPercent)
+  })
+
+  it('pins the bimodal split, with no exam between the two groups', () => {
+    // A bimodalidade e o argumento da secao de HATEOAS do README, e ate aqui
+    // existia so na prosa — onde o guarda de CI nao alcanca. Este arquivo ja
+    // publicou duas afirmacoes de distribuicao erradas; esta terceira versao
+    // falha o build se os grupos mudarem.
+    const { groups, gapBetweenGroupsPercent, meanPercent } = report.hateoasCost
+    expect(groups.map((g) => [g.label, g.count])).toEqual([
+      ['completed', 50],
+      ['not completed', 150],
+    ])
+    const [done, pending] = groups
+    expect(done.maxPercent).toBeLessThan(pending.minPercent)
+    expect(gapBetweenGroupsPercent).toBeGreaterThan(0)
+    // A media cai NO VAZIO entre os dois modos: nao descreve exame nenhum.
+    // Se um dia descrever, o argumento do README mudou e precisa ser reescrito.
+    expect(meanPercent).toBeGreaterThan(done.maxPercent)
+    expect(meanPercent).toBeLessThan(pending.minPercent)
+  })
+
+  it('pins the null-field overhead in bytes, not only as a ratio shift', () => {
+    // 15,6% (deslocamento relativo da razao) e 22,1% (fatia do gap em bytes)
+    // sao numeros diferentes da mesma coisa. O README ja apresentou um com o
+    // rotulo do outro — os dois ficam no artefato para que a prosa tenha de
+    // onde copiar.
+    const { scenarioBOverheadBytes, scenarioBGapBytes, scenarioBOverheadPercentOfGap } =
+      report.nullFields
+    expect(scenarioBOverheadBytes).toBe(1384)
+    expect(scenarioBGapBytes).toBe(SCENARIO_B_REST_BYTES - SCENARIO_B_GRPC_BYTES)
+    expect(scenarioBOverheadPercentOfGap).toBe(22.1)
+  })
+
+  it('refuses a single-shape scenario built from more than one exam', () => {
+    // O buraco que sobrou depois de scenario() passar a receber uma lista so:
+    // medir 1 exame em JSON contra 50 em Protobuf passaria verde em tudo.
+    expect(() => assertShapeMatchesList('bogus', 'single', 50)).toThrow(
+      /restShape 'single' needs exactly one exam, got 50/,
+    )
+    expect(() => assertShapeMatchesList('ok', 'single', 1)).not.toThrow()
+    expect(() => assertShapeMatchesList('ok', 'array', 50)).not.toThrow()
   })
 
   it('records only the node major, so a patch bump does not trip the CI diff guard', () => {

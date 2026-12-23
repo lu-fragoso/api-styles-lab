@@ -30,8 +30,11 @@ seed determinístico. Isso não é uma convenção verificada por teste: a funç
 `scenario()` recebe **uma** lista e deriva os dois lados dela, então medir
 conjuntos diferentes e atribuir a diferença ao protocolo — a forma mais fácil
 de produzir um número errado que parece certo — não é representável no
-código. O campo `sampleIds` registra quais exames entraram; `restShape`
-registra qual endpoint o lado JSON está imitando.
+código — e `assertShapeMatchesList` fecha a outra porta da mesma falha,
+recusando um cenário `'single'` construído de uma lista com mais de um
+exame (que mediria 1 exame em JSON contra 50 em Protobuf, com `sampleIds`
+listando os 50). O campo `sampleIds` registra quais exames entraram;
+`restShape` registra qual endpoint o lado JSON está imitando.
 
 | Cenário | Dados |
 |---|---|
@@ -124,10 +127,17 @@ não uma mudança no que os dois lados emitem de verdade.
 - Cenário A (`EXM-00001`, não completo): os nulos custam **33 bytes**, que
   são **27%** da diferença de 122 bytes entre `restBytes` (184) e
   `grpcBytes` (62).
-- Cenário B (50 exames, a maioria não completa): sem os nulos, a razão do
-  JSON contra o Protobuf sobe de 0,3892 — ainda favorável ao Protobuf, mas
-  entre 5,4 e 6,1 pontos de razão a menos de vantagem vêm só desses campos
-  nulos, dependendo de **o quão fundo a remoção desce**:
+- Cenário B (50 exames, a maioria não completa): os nulos custam **1.384
+  bytes**, de uma diferença total de **6.252** entre os dois lados —
+  **22,1%**. Em razão: sem eles, 0,3892 sobe para 0,4501, um deslocamento
+  relativo de 15,6%. **Os dois números descrevem o mesmo fato e não são
+  intercambiáveis:** 22,1% responde "que fatia da vantagem não vem do
+  protocolo", 15,6% responde "quanto a razão se desloca". Confundir os
+  rótulos já aconteceu neste repositório, e os dois ficam no `results.json`
+  (`scenarioBOverheadBytes`, `scenarioBGapBytes`,
+  `scenarioBOverheadPercentOfGap`) para a prosa ter de onde copiar.
+
+  Quanto exatamente sobe depende de **o quão fundo a remoção desce**:
 
   | Remoção | Razão | Campo em `results.json` |
   |---|---|---|
@@ -236,7 +246,13 @@ só:
 | `completed` | 50 | 42,4% – 50,8% |
 | todo o resto | 150 | 119,4% – 127,8% |
 
-Não existe um único exame entre 50,8% e 119,4%. A média cai no vazio entre os
+Não existe um único exame entre 50,8% e 119,4% — 68,6 pontos percentuais de
+vazio. Esses números não moram só aqui: `hateoasCost.groups` e
+`hateoasCost.gapBetweenGroupsPercent` ficam no `results.json`, e um teste
+falha se a média deixar de cair no vazio entre os dois modos. É uma correção
+de processo, não de texto: as duas versões anteriores desta seção publicaram
+afirmações de distribuição erradas justamente porque viviam só na prosa, onde
+nenhum guarda alcança. A média cai no vazio entre os
 dois modos; a mediana (121,5%) descreve o grupo maior. Qualquer amostra única
 cairia num dos dois modos e esconderia o outro — `EXM-00001`, por exemplo, dá
 121,2%, o que é mediano e perfeitamente representativo *dos 150 exames não

@@ -130,9 +130,17 @@ propósito:
   Ou seja: aqui o servidor **consegue** distinguir os dois casos e escolhe
   colapsá-los mesmo assim, porque para um filtro as duas leituras
   significam a mesma intenção ("não quero filtrar por status"). Por isso
-  `exams.controller.ts` tem duas checagens, não uma — `request.status !==
-  undefined && request.status !== 'EXAM_STATUS_UNSPECIFIED'` — e nenhuma
-  delas seria necessária se o campo realmente fosse ambíguo.
+  `exams.controller.ts` tem duas checagens, não uma:
+  `request.status !== undefined && request.status !== 'EXAM_STATUS_UNSPECIFIED'`.
+
+  As duas não são redundantes, e só uma delas existe por causa do
+  `optional`. A primeira (`!== undefined`) é a que o `optional` torna
+  possível — sem ele, um pedido sem filtro chegaria sempre com o campo
+  preenchido no valor zero e `undefined` nunca aconteceria. A segunda seria
+  obrigatória de qualquer jeito: sem ela, toda listagem sem filtro cairia em
+  `fromProtoStatus('EXAM_STATUS_UNSPECIFIED')`, que lança, e o serviço
+  responderia `INVALID_ARGUMENT` para a query mais comum que ele tem.
+
   `02-grpc/exams.controller.spec.ts` fixa o comportamento (`'treats an
   explicit UNSPECIFIED status as no filter at all'`) para que ninguém o
   troque por engano achando que é um bug.
@@ -141,8 +149,8 @@ A assimetria não é inconsistência — ela sai de uma diferença concreta entr
 os dois campos. `RequestExamRequest.type` **não** é `optional`, então vale a
 presença implícita do proto3 e ausência é de fato indistinguível de zero:
 aceitar significaria inventar um tipo de exame para um cliente que esqueceu
-de preencher o campo, e rejeitar é a única escolha segura. `ListExamsRequest.
-status` **é** `optional`, o servidor sabe a diferença, e colapsar as duas
+de preencher o campo, e rejeitar é a única escolha segura. Já o `status` de
+`ListExamsRequest` **é** `optional`, o servidor sabe a diferença, e colapsar as duas
 leituras é uma decisão de produto sobre o que um filtro vazio quer dizer —
 não uma limitação da codificação.
 
