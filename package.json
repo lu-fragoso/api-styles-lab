@@ -15,13 +15,19 @@
     "benchmark:payload": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register benchmark/payload/run.ts"
   },
   "dependencies": {
+    "@apollo/server": "^5",
+    "@as-integrations/express5": "^1.1.2",
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1",
+    "@nestjs/apollo": "^14.2.2",
     "@nestjs/common": "^12.7.3",
     "@nestjs/core": "^12.7.3",
+    "@nestjs/graphql": "^14.2.2",
     "@nestjs/microservices": "^12.7.4",
     "@nestjs/platform-express": "^12.7.3",
     "@swc/core": "^1.16.32",
+    "dataloader": "^2.2.3",
+    "graphql": "^16.11.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "tsconfig-paths": "^4.2.0"

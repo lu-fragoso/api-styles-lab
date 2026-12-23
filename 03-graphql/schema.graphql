@@ -1,0 +1,101 @@
+# O contrato GraphQL do mesmo domínio que 01-rest e 02-grpc servem.
+#
+# Os valores de ExamType e ExamStatus são declarados aqui à mão, como no
+# exams.proto — mas a fonte é shared/domain/exam.ts (EXAM_TYPES e
+# EXAM_STATUSES). O que impede os dois de divergirem é o teste de drift de
+# 03-graphql/mapper.spec.ts, que carrega ESTE arquivo com buildSchema e
+# compara os dois conjuntos nos dois sentidos.
+#
+# Diferente do Protobuf, não há valor sentinela: proto3 exige um zero em todo
+# enum, e por isso o .proto carrega EXAM_STATUS_UNSPECIFIED / EXAM_TYPE_UNSPECIFIED
+# que o mapeamento precisa rejeitar explicitamente. GraphQL tem ausência de
+# verdade — um campo nullable ausente é ausente —, então nenhum valor daqui
+# existe para a codificação em vez de para o domínio.
+enum ExamType {
+  BLOOD_COUNT
+  GLUCOSE
+  CHOLESTEROL
+  TSH
+  CREATININE
+}
+
+enum ExamStatus {
+  REQUESTED
+  COLLECTED
+  IN_ANALYSIS
+  COMPLETED
+}
+
+# `sex` é String! e não um enum de propósito: o domínio tem um union type
+# (shared/domain/people.ts), mas só ExamType e ExamStatus têm teste de drift.
+# Declarar um terceiro enum sem guarda criaria exatamente a divergência
+# silenciosa que o teste existe para impedir.
+type Patient {
+  id: ID!
+  name: String!
+  birthDate: String!
+  sex: String!
+  insurance: String!
+}
+
+type Practitioner {
+  crm: ID!
+  name: String!
+  specialty: String!
+}
+
+# Decisão 2: `values` é uma lista de pares, não um escalar JSON customizado.
+# GraphQL não tem `map<string, double>` como o Protobuf. Um escalar custom
+# resolveria a verbosidade e abriria um buraco no sistema de tipos — o cliente
+# voltaria a não saber a forma do que recebe. A lista de pares é mais cara no
+# fio e honesta no contrato, e o que ela custa em bytes é medido, não escondido.
+type ExamResult {
+  values: [ResultValue!]!
+  notes: String
+  reportedBy: Practitioner!
+}
+
+type ResultValue {
+  key: String!
+  value: Float!
+}
+
+# Decisão 1: Exam NÃO tem `patientId` nem `requesterCrm`. Chave estrangeira é
+# um detalhe de armazenamento; num grafo o que existe é a aresta. Quem quer o
+# id pede `patient { id }`. É a diferença de modelagem em relação ao REST e ao
+# Protobuf, onde os dois campos são parte do recurso.
+type Exam {
+  id: ID!
+  type: ExamType!
+  status: ExamStatus!
+  requestedAt: String!
+  completedAt: String
+  result: ExamResult
+
+  """A travessia que o REST cobra uma ida e volta para fazer."""
+  patient: Patient!
+  requester: Practitioner!
+
+  """Os N exames anteriores do mesmo paciente, mais recentes primeiro,
+  excluindo este. É o campo que torna o cenário C composto de verdade."""
+  previousExams(limit: Int! = 3): [Exam!]!
+}
+
+# Decisão 3: `exam(id:)` é nullable e `requestExam` não é. Ausência de um
+# recurso não é erro em GraphQL — `null` com `errors` vazio é a resposta certa
+# para "não achei". Já um comando que não pode ser executado é erro de verdade,
+# e o tipo não-nullable é o que força isso a sair como `errors`.
+type Query {
+  exam(id: ID!): Exam
+  exams(patientId: ID, status: ExamStatus, limit: Int): [Exam!]!
+}
+
+type Mutation {
+  requestExam(input: RequestExamInput!): Exam!
+}
+
+input RequestExamInput {
+  patientId: ID!
+  requesterCrm: ID!
+  type: ExamType!
+}

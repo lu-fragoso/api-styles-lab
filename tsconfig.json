@@ -19,6 +19,7 @@
     "shared/**/*",
     "01-rest/**/*",
     "02-grpc/**/*",
+    "03-graphql/**/*",
     "benchmark/**/*",
     "tools/**/*",
     "vitest.config.ts"
