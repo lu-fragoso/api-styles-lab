@@ -54,7 +54,7 @@ Métricas: latência **p50 e p95**, bytes trafegados, número de round-trips, us
 
 O cenário C é o que carrega o repositório — é onde a diferença deixa de ser percentual e vira ordem de grandeza.
 
-Os resultados ficam versionados em `benchmark/results/`, com o script que os gerou. Resultado sem script reproduzível não é medição, é alegação.
+Os resultados ficam versionados em `benchmark/`, com o script que os gerou — a primeira medição (bytes serializados, Protobuf contra JSON) está em [`benchmark/payload/`](benchmark/payload/README.md). Resultado sem script reproduzível não é medição, é alegação.
 
 ## A decisão registrada
 

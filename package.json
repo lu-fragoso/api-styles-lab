@@ -11,7 +11,8 @@
     "start:rest:1": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 01-rest/nivel-1/main.ts",
     "start:rest:2": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 01-rest/nivel-2/main.ts",
     "start:rest:3": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 01-rest/nivel-3/main.ts",
-    "start:grpc": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 02-grpc/main.ts"
+    "start:grpc": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 02-grpc/main.ts",
+    "benchmark:payload": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register benchmark/payload/run.ts"
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.14.7",

@@ -1,0 +1,285 @@
+import { loadSync } from '@grpc/proto-loader'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
+import type { Exam } from '@shared/domain'
+import { generateExams } from '@shared/seed/seed'
+import { LOADER_OPTIONS } from '../../02-grpc/grpc-client'
+import { toProtoExam } from '../../02-grpc/mapper'
+import { withLinks } from '../../01-rest/nivel-3/hateoas'
+
+export interface ScenarioReport {
+  name: string
+  sampleIds: string[]
+  restBytes: number
+  grpcBytes: number
+  ratio: number
+  /** Mesmos bytes, depois de gzip nivel 6 (o padrao do zlib). Os campos
+   *  acima medem a vantagem estrutural do Protobuf; estes medem o que
+   *  sobra dela depois que a compressao generica ja fez o trabalho mais
+   *  obvio — perto de nada, no cenario B. Ver README. */
+  restBytesGzip: number
+  grpcBytesGzip: number
+  gzipRatio: number
+}
+
+/** Nenhum dos dois lados inclui o envelope de transporte: sem o frame de
+ *  5 bytes do gRPC, sem HPACK, sem cabecalho HTTP de nenhum dos dois. A
+ *  medicao e so o payload serializado. E uma comparacao defensavel e
+ *  simetrica, mas precisa estar dita — ver README. */
+export interface EnvelopeReport {
+  note: string
+  /** Soma de 50 `Exam` serializados isoladamente — o que `grpcBytes` do
+   *  cenario B tambem mede. Nenhuma mensagem real do servico tem essa
+   *  forma: e uma concatenacao, nao uma resposta. */
+  grpcBytesConcatenated: number
+  /** `ListExamsResponse` de verdade: `repeated Exam items` mais `int32
+   *  total`. Cada item embutido paga tag+length que o `Exam` isolado,
+   *  servindo de mensagem de topo, nao paga — por isso este numero e
+   *  maior que o de cima. */
+  grpcBytesEnveloped: number
+  envelopeOverheadBytes: number
+  ratioConcatenated: number
+  ratioEnveloped: number
+}
+
+/** O JSON paga por `"completedAt":null,"result":null` sempre que o exame
+ *  nao esta completo; o `optional` do proto3 omite o campo de graca
+ *  quando ele nao esta presente. E o comportamento correto dos dois
+ *  stacks — nivel 2 do REST realmente emite esses nulos — entao isto so
+ *  declara o efeito, sem mudar nada que os dois lados emitem de verdade.
+ *
+ *  O escopo da remocao e uma escolha, nao um fato, por isso duas leituras
+ *  ficam registradas: `scenarioBRatioWithoutNulls` remove recursivamente
+ *  (o replacer do JSON.stringify desce nos nulos aninhados, inclusive
+ *  `notes: null` dentro de `result`); `...TopLevelOnly` remove so
+ *  `completedAt`/`result` quando nulos no proprio exame, sem descer no
+ *  `result`. Os dois numeros estao certos — so respondem perguntas
+ *  ligeiramente diferentes — e por isso nenhum dos dois fica sozinho. */
+export interface NullFieldReport {
+  note: string
+  scenarioAOverheadBytes: number
+  scenarioAOverheadPercentOfGap: number
+  scenarioBRatioWithoutNulls: number
+  scenarioBRatioWithoutNullsTopLevelOnly: number
+}
+
+/** `map<string, double>` e dado, nao schema: a chave (`"hemoglobin"`,
+ *  `"fasting"`, ...) trafega em ambos os lados, do mesmo jeito. Compara um
+ *  exame sem `result` com um exame completo para isolar o efeito. */
+export interface MapFieldReport {
+  ratioWithoutResult: number
+  ratioWithResult: number
+  withoutResultExamId: string
+  withResultExamId: string
+}
+
+/** Distribuicao sobre os 200 exames do seed, nao uma amostra unica — um
+ *  numero so (o do `EXM-00001`, por exemplo) pode cair em qualquer parte
+ *  da faixa e seria lido como regra. */
+export interface HateoasCostReport {
+  sampleSize: number
+  minPercent: number
+  minExamId: string
+  maxPercent: number
+  maxExamId: string
+  meanPercent: number
+  medianPercent: number
+}
+
+/** Le a versao instalada de verdade (nunca escrita a mao), para que o
+ *  numero publicado carregue com que combinacao de dependencias ele foi
+ *  obtido. */
+export interface EnvironmentReport {
+  node: string
+  grpcProtoLoader: string
+  protobufjs: string
+}
+
+export interface PayloadReport {
+  scenarios: ScenarioReport[]
+  envelope: EnvelopeReport
+  nullFields: NullFieldReport
+  mapField: MapFieldReport
+  hateoasCost: HateoasCostReport
+  environment: EnvironmentReport
+}
+
+const ROOT = join(__dirname, '..', '..')
+const PROTO_PATH = join(ROOT, '02-grpc', 'exams.proto')
+
+type SerializableType = { serialize(message: unknown): Buffer }
+
+function protoTypes(): { Exam: SerializableType; ListExamsResponse: SerializableType } {
+  const definition = loadSync(PROTO_PATH, LOADER_OPTIONS)
+  // O proto-loader expoe serialize/deserialize no tipo de mensagem, entao da
+  // para medir bytes sem subir servidor nem abrir conexao.
+  //
+  // ATENCAO: a API do protobufjs (`type.encode(msg).finish()`) NAO existe
+  // aqui — verificado contra @grpc/proto-loader@0.8.1 na Task 1 deste plano.
+  return {
+    Exam: definition['exams.Exam'] as unknown as SerializableType,
+    ListExamsResponse: definition['exams.ListExamsResponse'] as unknown as SerializableType,
+  }
+}
+
+const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), 'utf8')
+
+// Replacer que devolve `undefined` para um valor nulo: JSON.stringify omite
+// a chave inteira nesse caso, simulando a ausencia que o proto3 `optional`
+// ja obtem de graca. Usado so para medir o efeito, nunca para o restBytes
+// publicado — aquele precisa continuar sendo o que o nivel 2 realmente emite.
+const dropNulls = (_key: string, value: unknown): unknown => (value === null ? undefined : value)
+const jsonBytesWithoutNulls = (value: unknown): number =>
+  Buffer.byteLength(JSON.stringify(value, dropNulls), 'utf8')
+
+// Remove so completedAt/result quando nulos no proprio exame, sem descer no
+// result (ao contrario de dropNulls, que e recursivo) — a leitura "so os
+// dois campos de topo" que NullFieldReport mantem ao lado da recursiva.
+const stripTopLevelNulls = (exam: Exam): Omit<Exam, 'completedAt' | 'result'> & {
+  completedAt?: string
+  result?: Exam['result']
+} => {
+  const { completedAt, result, ...rest } = exam
+  return {
+    ...rest,
+    ...(completedAt === null ? {} : { completedAt }),
+    ...(result === null ? {} : { result }),
+  }
+}
+
+// Nivel de compressao fixado explicitamente (6 e o padrao do zlib) para que
+// o numero nao dependa silenciosamente do valor default de uma versao futura.
+const gzipBytes = (value: Buffer | string): number =>
+  gzipSync(Buffer.isBuffer(value) ? value : Buffer.from(value, 'utf8'), { level: 6 }).length
+
+function installedVersion(packageName: string): string {
+  const packageJsonPath = join(ROOT, 'node_modules', ...packageName.split('/'), 'package.json')
+  const pkg = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as { version: string }
+  return pkg.version
+}
+
+export function measurePayloads(): PayloadReport {
+  const exams = generateExams()
+  const one = exams.slice(0, 1)
+  const fifty = exams.slice(0, 50)
+
+  const { Exam, ListExamsResponse } = protoTypes()
+
+  const serializeExam = (exam: (typeof exams)[number]): Buffer => Exam.serialize(toProtoExam(exam))
+
+  // A forma de cada lado vem do endpoint real que ela representa, nunca
+  // inferida do tamanho da lista: GET /exams/:id (nivel 2) devolve um objeto
+  // solto, GET /exams devolve um array solto — nenhum dos dois e "array de
+  // um elemento", entao a forma e passada explicitamente, nao deduzida de
+  // `list.length === 1`.
+  const scenario = (
+    name: string,
+    list: (typeof exams)[number][],
+    restValue: unknown,
+  ): ScenarioReport => {
+    const restJson = JSON.stringify(restValue)
+    const restBytes = Buffer.byteLength(restJson, 'utf8')
+    const buffers = list.map(serializeExam)
+    const grpcBytes = buffers.reduce((total, buf) => total + buf.length, 0)
+    const grpcBuffer = Buffer.concat(buffers)
+    const restBytesGzip = gzipBytes(restJson)
+    const grpcBytesGzip = gzipBytes(grpcBuffer)
+    return {
+      name,
+      sampleIds: list.map((e) => e.id),
+      restBytes,
+      grpcBytes,
+      ratio: Number((grpcBytes / restBytes).toFixed(4)),
+      restBytesGzip,
+      grpcBytesGzip,
+      gzipRatio: Number((grpcBytesGzip / restBytesGzip).toFixed(4)),
+    }
+  }
+
+  const scenarios = [scenario('A: one exam', one, one[0]), scenario('B: fifty exams', fifty, fifty)]
+
+  // Envelope real do gRPC: ListExamsResponse embute os 50 Exam como campo
+  // repeated (cada um ganha um tag+length que o Exam isolado, servindo de
+  // mensagem de topo, nao paga) mais o campo total. O array do REST nivel 2
+  // tampouco carrega `total` — entao nenhuma das duas leituras e obviamente
+  // "a" comparacao certa, e as duas ficam registradas.
+  const restBytesB = scenarios[1].restBytes
+  const grpcBytesConcatenated = scenarios[1].grpcBytes
+  const grpcBytesEnveloped = ListExamsResponse.serialize({
+    items: fifty.map(toProtoExam),
+    total: fifty.length,
+  }).length
+  const envelope: EnvelopeReport = {
+    note: 'grpcBytesConcatenated soma 50 Exam serializados isoladamente (o que grpcBytes do cenario B tambem mede); grpcBytesEnveloped serializa o ListExamsResponse real que o servico devolve, com o campo total. O array do REST nivel 2 nao carrega total — nenhuma das duas leituras e a comparacao obviamente certa.',
+    grpcBytesConcatenated,
+    grpcBytesEnveloped,
+    envelopeOverheadBytes: grpcBytesEnveloped - grpcBytesConcatenated,
+    ratioConcatenated: Number((grpcBytesConcatenated / restBytesB).toFixed(4)),
+    ratioEnveloped: Number((grpcBytesEnveloped / restBytesB).toFixed(4)),
+  }
+
+  // Assimetria dos nulos: ver o comentario da interface NullFieldReport.
+  const restBytesA = scenarios[0].restBytes
+  const grpcBytesA = scenarios[0].grpcBytes
+  const restBytesANoNulls = jsonBytesWithoutNulls(one[0])
+  const gapA = restBytesA - grpcBytesA
+  const overheadA = restBytesA - restBytesANoNulls
+  const restBytesBNoNulls = jsonBytesWithoutNulls(fifty)
+  const restBytesBTopLevelOnly = jsonBytes(fifty.map(stripTopLevelNulls))
+  const nullFields: NullFieldReport = {
+    note: 'scenarioBRatioWithoutNulls remove nulos recursivamente, inclusive aninhados (ex.: notes dentro de result); scenarioBRatioWithoutNullsTopLevelOnly remove so completedAt/result quando nulos no proprio exame, sem descer no result. As duas leituras ficam registradas para que o escopo da remocao seja auditavel sem depender do README.',
+    scenarioAOverheadBytes: overheadA,
+    scenarioAOverheadPercentOfGap: Number(((overheadA / gapA) * 100).toFixed(1)),
+    scenarioBRatioWithoutNulls: Number((grpcBytesConcatenated / restBytesBNoNulls).toFixed(4)),
+    scenarioBRatioWithoutNullsTopLevelOnly: Number(
+      (grpcBytesConcatenated / restBytesBTopLevelOnly).toFixed(4),
+    ),
+  }
+
+  // map<string, double>: ver o comentario da interface MapFieldReport.
+  // EXM-00001 nunca tem result (seed garante isso); o primeiro exame
+  // completo do seed e EXM-00004 (mesma garantia, ver shared/seed/seed.ts).
+  const withoutResultExam = one[0]
+  const withResultExam = exams.find((e) => e.result !== null)
+  if (withResultExam === undefined) {
+    throw new Error('seed produced no completed exam to measure the map field against')
+  }
+  const ratioFor = (exam: (typeof exams)[number]): number =>
+    Number((serializeExam(exam).length / jsonBytes(exam)).toFixed(4))
+  const mapField: MapFieldReport = {
+    ratioWithoutResult: ratioFor(withoutResultExam),
+    ratioWithResult: ratioFor(withResultExam),
+    withoutResultExamId: withoutResultExam.id,
+    withResultExamId: withResultExam.id,
+  }
+
+  // Custo do HATEOAS como distribuicao sobre os 200 exames do seed — ver o
+  // comentario da interface HateoasCostReport.
+  const costs = exams.map((exam) => {
+    const plainBytes = jsonBytes(exam)
+    const hateoasBytes = jsonBytes(withLinks(exam))
+    return { id: exam.id, percent: ((hateoasBytes - plainBytes) / plainBytes) * 100 }
+  })
+  const sortedByPercent = [...costs].sort((a, b) => a.percent - b.percent)
+  const midpoint = sortedByPercent.length / 2
+  const medianPercent = (sortedByPercent[midpoint - 1].percent + sortedByPercent[midpoint].percent) / 2
+  const meanPercent = costs.reduce((total, c) => total + c.percent, 0) / costs.length
+  const hateoasCost: HateoasCostReport = {
+    sampleSize: costs.length,
+    minPercent: Number(sortedByPercent[0].percent.toFixed(1)),
+    minExamId: sortedByPercent[0].id,
+    maxPercent: Number(sortedByPercent[sortedByPercent.length - 1].percent.toFixed(1)),
+    maxExamId: sortedByPercent[sortedByPercent.length - 1].id,
+    meanPercent: Number(meanPercent.toFixed(1)),
+    medianPercent: Number(medianPercent.toFixed(1)),
+  }
+
+  const environment: EnvironmentReport = {
+    node: process.version,
+    grpcProtoLoader: installedVersion('@grpc/proto-loader'),
+    protobufjs: installedVersion('protobufjs'),
+  }
+
+  return { scenarios, envelope, nullFields, mapField, hateoasCost, environment }
+}
