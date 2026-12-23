@@ -59,3 +59,114 @@ instante. `shared/seed/seed.spec.ts` fixa
 `requestedAt === '2026-01-01T00:00:00.000Z'` e
 `shared/repositories/exam.repository.spec.ts` fixa o id e a data do
 exame criado — trocar a constante por `Date.now()` quebra o teste.
+
+## O contrato gRPC
+
+`02-grpc/exams.proto` expõe o mesmo domínio e o mesmo `ExamRepository` dos
+quatro níveis REST — o que muda é o transporte e a superfície, não os dados
+— através de três métodos:
+
+| Método | Entrada | Saída | Natureza |
+|---|---|---|---|
+| `GetExam` | `GetExamRequest` (`id`) | `Exam` | Leitura, por identificador |
+| `ListExams` | `ListExamsRequest` (`patient_id?`, `status?`, `limit?` — todos `optional`) | `ListExamsResponse` (`items` + `total`) | Leitura, com filtro |
+| `RequestExam` | `RequestExamRequest` (`patient_id`, `requester_crm`, `type`) | `Exam` | Comando |
+
+A superfície é menor de propósito: três métodos contra as seis operações do
+nível 2 do REST. Não há `UpdateExam`, `PatchExam` nem `DeleteExam` — o que o
+serviço gRPC expõe é um subconjunto de leitura mais um comando, escolhido
+para o fluxo que ele atende. O que é compartilhado palavra por palavra é a
+camada de baixo: o mesmo `shared/domain`, o mesmo `ExamRepository`, o mesmo
+seed. É isso que faz o benchmark medir o protocolo em vez de medir duas
+camadas de dados diferentes.
+### Por que `RequestExam` é um comando, não um `POST`
+
+Em REST, criar um recurso é `POST /exams` com um corpo que descreve o
+recurso a existir. `RequestExam` não descreve um estado final — ele nomeia
+uma **intenção do domínio** (solicitar um exame), com um nome de método
+verbal e um conjunto de parâmetros que é exatamente o que a intenção
+precisa, nem mais (não há como submeter um `Exam` já com `status` ou
+`result`: `RequestExamRequest` nem tem esses campos). É a mesma razão pela
+qual a tabela do README aponta gRPC como o estilo que vence para "solicitar
+exame": o contrato é forte o bastante para impedir, em tempo de compilação
+no cliente, uma chamada que tente criar um exame já concluído — um `POST`
+com corpo solto em JSON não tem como recusar isso antes de chegar ao
+servidor.
+
+### A regra do sentinela `UNSPECIFIED` — e por que ela não é a mesma nos dois lugares
+
+Todo enum do Protocol Buffers 3 exige um valor zero — é o que a codificação
+usa para representar "campo ausente" sem precisar de um bit extra de
+presença. `EXAM_STATUS_UNSPECIFIED` e `EXAM_TYPE_UNSPECIFIED` existem **só**
+por essa exigência da codificação; nenhum exame do domínio tem status ou
+tipo "não especificado" — `shared/domain/exam.ts` não tem esse valor em
+`EXAM_STATUSES` nem em `EXAM_TYPES`. Até aqui a regra é uma só. O que o
+serviço faz com o sentinela, porém, **depende de o campo ser obrigatório ou
+opcional** — e os dois métodos que recebem um enum do cliente divergem de
+propósito:
+
+- **`RequestExam` rejeita.** `type` ali é obrigatório — o comando não faz
+  sentido sem ele. `02-grpc/mapper.ts` (`fromProtoType`, chamada a partir de
+  `exams.controller.ts`) lança ao ver `EXAM_TYPE_UNSPECIFIED`, com uma
+  mensagem que nomeia o sentinela explicitamente
+  (`'unspecified type is not a domain value'`), distinta da mensagem para um
+  valor de enum desconhecido — e o controller traduz essa exceção para
+  `INVALID_ARGUMENT`, nunca para um fallback silencioso (um "tipo default",
+  por exemplo). Traduzir silenciosamente esconderia um cliente que esqueceu
+  de preencher o campo atrás de um comportamento que parece correto — até o
+  dia em que o valor escolhido for o errado para aquele fluxo.
+
+- **`ListExams` trata como ausência de filtro.** `status` ali é
+  `optional ExamStatus status = 2` — e a palavra `optional` muda o que o
+  servidor consegue saber. Ela restaura **presença explícita** no proto3:
+  um campo ausente e um campo mandado com o valor zero chegam decodificados
+  de formas diferentes.
+
+  ```
+  ListExamsRequest {}                                 -> {}
+  ListExamsRequest {status:'EXAM_STATUS_UNSPECIFIED'} -> { status: 'EXAM_STATUS_UNSPECIFIED', _status: 'status' }
+  ```
+
+  Ou seja: aqui o servidor **consegue** distinguir os dois casos e escolhe
+  colapsá-los mesmo assim, porque para um filtro as duas leituras
+  significam a mesma intenção ("não quero filtrar por status"). Por isso
+  `exams.controller.ts` tem duas checagens, não uma:
+  `request.status !== undefined && request.status !== 'EXAM_STATUS_UNSPECIFIED'`.
+
+  As duas não são redundantes, e só uma delas existe por causa do
+  `optional`. A primeira (`!== undefined`) é a que o `optional` torna
+  possível — sem ele, um pedido sem filtro chegaria sempre com o campo
+  preenchido no valor zero e `undefined` nunca aconteceria. A segunda seria
+  obrigatória de qualquer jeito: sem ela, toda listagem sem filtro cairia em
+  `fromProtoStatus('EXAM_STATUS_UNSPECIFIED')`, que lança, e o serviço
+  responderia `INVALID_ARGUMENT` para a query mais comum que ele tem.
+
+  `02-grpc/exams.controller.spec.ts` fixa o comportamento (`'treats an
+  explicit UNSPECIFIED status as no filter at all'`) para que ninguém o
+  troque por engano achando que é um bug.
+
+A assimetria não é inconsistência — ela sai de uma diferença concreta entre
+os dois campos. `RequestExamRequest.type` **não** é `optional`, então vale a
+presença implícita do proto3 e ausência é de fato indistinguível de zero:
+aceitar significaria inventar um tipo de exame para um cliente que esqueceu
+de preencher o campo, e rejeitar é a única escolha segura. Já o `status` de
+`ListExamsRequest` **é** `optional`, o servidor sabe a diferença, e colapsar as duas
+leituras é uma decisão de produto sobre o que um filtro vazio quer dizer —
+não uma limitação da codificação.
+
+`GetExam` não participa de nenhum dos dois casos — não recebe enum algum,
+só um `id`, e devolve `NOT_FOUND` por um motivo totalmente diferente (exame
+inexistente).
+
+### O que o contrato gRPC ainda não garante
+
+Vale dizer o que falta, já que a seção acima argumenta a favor dele:
+`RequestExam` aceita `patient_id` e `requester_crm` vazios e cria o exame,
+enquanto o nível 2 do REST responde `400` quando o campo não vem. É o mesmo
+problema de presença do proto3 aplicado a `string` em vez de enum — uma
+string obrigatória ausente chega como `""`, indistinguível de uma string
+vazia mandada de propósito — e aqui ele ainda não está tratado. O contrato
+forte do gRPC é forte sobre **forma** (nenhum cliente consegue mandar um
+`status` num pedido de criação); sobre **conteúdo obrigatório** ele não é
+melhor que o JSON validado à mão. Está registrado aqui para não virar uma
+afirmação mais larga do que o código sustenta.

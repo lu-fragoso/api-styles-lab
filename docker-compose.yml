@@ -1,19 +1,21 @@
 services:
-  # Só este serviço declara `build:`. Os outros três apontam para a mesma
+  # Só este serviço declara `build:`. Os outros quatro apontam para a mesma
   # `image:` sem `build:` próprio — assim o Compose builda uma única vez.
   #
-  # A alternativa óbvia (os quatro com `build: .` + a mesma `image:`) foi
+  # A alternativa óbvia (os cinco com `build: .` + a mesma `image:`) foi
   # testada e descartada: nesta versão do Compose (v5, builder baseado em
-  # `buildx bake`), os quatro serviços disputam a mesma tag em paralelo e o
+  # `buildx bake`), os serviços disputam a mesma tag em paralelo e o
   # build falha de forma intermitente com
   # `failed to solve: image "...:local": already exists` — reproduzido em
-  # 5 de 6 tentativas a partir de uma imagem limpa (3 de 3 com
-  # `COMPOSE_BAKE=false`, 2 de 3 com o builder padrão). A falha não é
-  # exclusiva do modo bake — `COMPOSE_BAKE=false` foi cogitado como correção
-  # mais simples e descartado por ser, na prática, pior (3/3 falhas), então
-  # não foi adotado nem como alternativa condicional.
+  # 5 de 6 tentativas a partir de uma imagem limpa, com quatro serviços
+  # concorrentes (3 de 3 com `COMPOSE_BAKE=false`, 2 de 3 com o builder
+  # padrão). A falha não é exclusiva do modo bake — `COMPOSE_BAKE=false` foi
+  # cogitado como correção mais simples e descartado por ser, na prática,
+  # pior (3/3 falhas), então não foi adotado nem como alternativa condicional.
+  # O quinto serviço (gRPC) só foi acrescentado depois dessa decisão, mas
+  # segue a mesma topologia — não foi reavaliado sob concorrência de cinco.
   #
-  # Custo desta solução: os três serviços abaixo dependem de `rest-nivel-0`
+  # Custo desta solução: os quatro serviços abaixo dependem de `rest-nivel-0`
   # via `depends_on`. Duas consequências a ter em mente:
   #   1. `docker compose up rest-nivel-2` sozinho também sobe o `rest-nivel-0`
   #      e ocupa a porta 3000, mesmo que ninguém tenha pedido esse serviço.
@@ -48,5 +50,12 @@ services:
     image: api-styles-lab:local
     command: yarn start:rest:3
     ports: ["3003:3003"]
+    depends_on:
+      - rest-nivel-0
+
+  grpc:
+    image: api-styles-lab:local
+    command: yarn start:grpc
+    ports: ["3010:3010"]
     depends_on:
       - rest-nivel-0

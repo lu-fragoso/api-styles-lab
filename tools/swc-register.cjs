@@ -6,6 +6,14 @@
 // vitest.config.ts, para que teste e runtime não possam divergir por alguém
 // editar um lado e esquecer o outro.
 //
+// `require.extensions` e oficialmente deprecado no Node, e fica. Nao e
+// ferramenta de desenvolvimento: ESTE e o runtime do repositorio. Os cinco
+// servicos do docker-compose sobem por aqui (CMD do Dockerfile e todos os
+// scripts start:*), e o `yarn benchmark:payload` do CI tambem. O repo roda
+// TypeScript sem passo de build de proposito — quem clona le o mesmo arquivo
+// que executa — e a contrapartida e depender de uma API deprecada, mitigada
+// por fixar o Node 24 (onde ela funciona) no CI, no Dockerfile e no README.
+//
 // @swc-node/register foi tentado primeiro e descartado: sua versão publicada
 // trava com `TypeError: Cannot read properties of undefined (reading 'Js')`
 // porque lê tsconfig.json através do objeto `ts` do pacote `typescript`

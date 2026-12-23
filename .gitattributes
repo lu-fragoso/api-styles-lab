@@ -1,0 +1,20 @@
+# LF no repositório e no working tree, em qualquer sistema.
+#
+# O que isto garante: nenhum blob com CRLF entra no repositório, venha de que
+# máquina vier. Importa porque `benchmark/payload/results.json` é regenerado
+# por `yarn benchmark:payload` e o CI compara o resultado com o arquivo
+# versionado (`git diff --exit-code`) — um artefato que muda de forma
+# conforme o sistema de quem commitou tira o sentido dessa comparação.
+#
+# O que isto NÃO conserta, dito para o comentário não prometer demais: o
+# guarda do CI roda em `ubuntu-latest`, onde `core.autocrlf` já é `false`.
+# E mesmo com `core.autocrlf=true` num Windows, `git diff --exit-code`
+# devolve 0 quando um arquivo saído com CRLF é reescrito em LF — foi
+# testado. Quem mudaria de ideia com isso é o `git status`, não o guarda.
+* text=auto eol=lf
+
+# Binários: nunca normalizar.
+*.png binary
+*.jpg binary
+*.gif binary
+*.pdf binary
