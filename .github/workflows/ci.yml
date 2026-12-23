@@ -32,3 +32,12 @@ jobs:
       - run: yarn build
 
       - run: yarn test
+
+      # Regenera o número publicado em benchmark/payload/results.json e
+      # garante que ninguém versionou um resultado desatualizado: se a
+      # medição mudar (dependência de serialização, seed, schema do .proto)
+      # e ninguém commitar o novo results.json, o diff abaixo quebra o
+      # build. Sem este par de passos, results.json vira um arquivo que
+      # ninguém sabe se ainda é verdade.
+      - run: yarn benchmark:payload
+      - run: git diff --exit-code benchmark/payload/results.json

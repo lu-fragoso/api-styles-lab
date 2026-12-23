@@ -100,8 +100,9 @@ describe('payload measurement', () => {
     expect(report.hateoasCost.meanPercent).toBeLessThan(report.hateoasCost.maxPercent)
   })
 
-  it('records the environment the measurement ran under', () => {
-    expect(report.environment.node).toBe(process.version)
+  it('records only the node major, so a patch bump does not trip the CI diff guard', () => {
+    expect(report.environment.node).toBe(process.version.split('.')[0])
+    expect(report.environment.node).toMatch(/^v\d+$/)
     expect(report.environment.grpcProtoLoader).toMatch(/^\d+\.\d+\.\d+$/)
     expect(report.environment.protobufjs).toMatch(/^\d+\.\d+\.\d+$/)
   })

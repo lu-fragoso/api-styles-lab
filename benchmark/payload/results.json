@@ -105,7 +105,7 @@
     "medianPercent": 121.5
   },
   "environment": {
-    "node": "v24.21.0",
+    "node": "v24",
     "grpcProtoLoader": "0.8.1",
     "protobufjs": "7.6.6"
   }

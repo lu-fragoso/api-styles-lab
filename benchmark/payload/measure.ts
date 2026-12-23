@@ -91,6 +91,8 @@ export interface HateoasCostReport {
  *  numero publicado carregue com que combinacao de dependencias ele foi
  *  obtido. */
 export interface EnvironmentReport {
+  /** So a major (`"v24"`, nunca `"v24.21.0"`) — ver o comentario em
+   *  `measurePayloads` sobre por que o patch fica de fora do guarda de CI. */
   node: string
   grpcProtoLoader: string
   protobufjs: string
@@ -276,7 +278,15 @@ export function measurePayloads(): PayloadReport {
   }
 
   const environment: EnvironmentReport = {
-    node: process.version,
+    // So a major: um patch do Node (v24.21.0 -> v24.21.1) nao muda
+    // serializacao e nao deveria derrubar o guarda de CI
+    // (`git diff --exit-code benchmark/payload/results.json`). Gravar a
+    // versao completa treinaria quem mantem a recommitar o results.json por
+    // reflexo sempre que o runner trocar de patch, sem checar se a medicao
+    // mudou de verdade — e um guarda que dispara por ruido para de proteger.
+    // Se a major mudar, aí sim o diff deve falhar: major pode mexer em
+    // serializacao. A versao exata de cada execucao continua no log do CI.
+    node: process.version.split('.')[0],
     grpcProtoLoader: installedVersion('@grpc/proto-loader'),
     protobufjs: installedVersion('protobufjs'),
   }
