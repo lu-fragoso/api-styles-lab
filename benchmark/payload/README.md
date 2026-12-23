@@ -7,6 +7,13 @@ versões de `@grpc/proto-loader` e `protobufjs`, não a máquina em que o
 comando roda. O bloco `environment` do `results.json` registra a versão do
 Node e das duas dependências usadas para gerar o número publicado.
 
+**Reproduza com Node 24.** O `environment.node` grava só a *major* (`"v24"`,
+nunca `"v24.21.0"`), de propósito: um bump de patch não muda serialização e
+não deveria derrubar o guarda de CI. Mas a major entra no arquivo, e o CI
+roda em 24 — regenerar o `results.json` em Node 26 faz o
+`git diff --exit-code` falhar com uma mensagem sobre o benchmark quando o
+problema real é a versão do Node.
+
 ## Escopo — o que não está medido
 
 Os dois lados contam **só o payload serializado**: sem o frame de 5 bytes
@@ -19,10 +26,12 @@ são a mesma pergunta.
 ## Método
 
 Os dois lados serializam **exatamente os mesmos exames**, vindos do mesmo
-seed determinístico. O campo `sampleIds` de cada cenário registra quais —
-um teste verifica isso, porque medir conjuntos diferentes e atribuir a
-diferença ao protocolo é a forma mais fácil de produzir um número errado
-que parece certo.
+seed determinístico. Isso não é uma convenção verificada por teste: a função
+`scenario()` recebe **uma** lista e deriva os dois lados dela, então medir
+conjuntos diferentes e atribuir a diferença ao protocolo — a forma mais fácil
+de produzir um número errado que parece certo — não é representável no
+código. O campo `sampleIds` registra quais exames entraram; `restShape`
+registra qual endpoint o lado JSON está imitando.
 
 | Cenário | Dados |
 |---|---|
@@ -32,10 +41,11 @@ que parece certo.
 O lado REST serializa o(s) exame(s) tal como viriam do nível 2 (um objeto
 solto para o cenário A, um array solto para o cenário B — nunca um array de
 um único elemento, que infla artificialmente o JSON com colchetes que o
-nível 2 nunca emitiria). Essa forma vem **explícita** de qual endpoint cada
-cenário representa, não inferida do tamanho da lista — inferir pelo
-tamanho confundiria "endpoint de recurso único" com "lista com um
-elemento", que são perguntas diferentes mesmo quando a lista tem tamanho 1.
+nível 2 nunca emitiria). Essa forma é um parâmetro **explícito**
+(`restShape: 'single' | 'array'`, gravado no `results.json`), não inferida do
+tamanho da lista — inferir pelo tamanho confundiria "endpoint de recurso
+único" com "lista com um elemento", que são perguntas diferentes mesmo
+quando a lista tem tamanho 1.
 
 O lado gRPC serializa a mesma lista convertida por `toProtoExam` e
 codificada pelo tipo `exams.Exam` carregado via `@grpc/proto-loader`, sem
@@ -66,14 +76,17 @@ Duas ressalvas importantes:
    truque de compressão — isso não muda. O que muda é o quanto dele
    sobrevive depois que outra técnica já ataca o mesmo problema por outro
    caminho.
-2. **O seed é sintético e repetitivo** — 5 médicos, 20 pacientes, 4
-   convênios, 5 especialidades, todos reciclados a cada poucos exames. Isso
-   deixa o JSON do cenário B artificialmente compressível (muita string
-   repetida), o que infla o `gzipRatio` medido para mais perto de 1 do que
-   dados reais de produção produziriam. A **direção** do achado (gzip
-   encolhe muito a margem) é robusta; a **magnitude exata** (0,8229) não é
-   — é mais um teto otimista para o quanto o gzip ajuda o JSON do que uma
-   previsão de produção.
+2. **O seed é sintético e repetitivo.** O que o cenário B serializa são
+   objetos `Exam`, e as strings que se repetem dentro deles são: 20 ids de
+   paciente, 5 CRMs de solicitante, 5 tipos, 4 status e datas sequenciais,
+   todos reciclados a cada poucos exames. (Convênio e especialidade *não*
+   entram nesta conta — `insurance` mora em `Patient` e `specialty` em
+   `Practitioner`, e nenhum dos dois é serializado aqui.) Isso deixa o JSON
+   do cenário B artificialmente compressível, o que infla o `gzipRatio`
+   medido para mais perto de 1 do que dados reais de produção produziriam. A
+   **direção** do achado (gzip encolhe muito a margem) é robusta; a
+   **magnitude exata** (0,8229) não é — é mais um teto otimista para o
+   quanto o gzip ajuda o JSON do que uma previsão de produção.
 
 Curiosidade do cenário A: o protobuf de 62 bytes **cresce** para 74 bytes
 depois do gzip (`grpcBytesGzip > grpcBytes`, testado explicitamente). Não é
@@ -135,19 +148,47 @@ não uma mudança no que os dois lados emitem de verdade.
 ## Onde a vantagem do Protobuf desaba: `map<string, double>`
 
 Chave de mapa é **dado**, não schema — `"hemoglobin"`, `"fasting"`,
-`"tsh"` trafegam por extenso nos dois lados, do mesmo jeito. Comparando um
-exame sem `result` (`EXM-00001`) com o primeiro exame completo do seed
-(`EXM-00004`, que tem um `ExamResult` com `values`, `notes` e
-`reportedBy`):
+`"tsh"` trafegam por extenso nos dois lados, do mesmo jeito. A razão sobe (a
+vantagem do Protobuf encolhe) quando o exame carrega um `result`.
+
+A comparação óbvia seria pegar um exame sem `result` e um com. Ela está
+registrada — e **não** isola o map:
 
 | Exame | Razão (grpcBytes / restBytes) |
 |---|---|
 | `EXM-00001` (sem `result`) | 0,337 |
-| `EXM-00004` (com `result`) | 0,4643 |
+| `EXM-00004` (com `result`, 1 chave) | 0,4643 |
 
-A razão sobe quase 13 pontos quando o map entra em jogo — é a prova, com os
-dados do próprio benchmark, de que a vantagem do Protobuf vem de comprimir
-**estrutura conhecida antecipadamente**, não dado arbitrário.
+Os dois exames diferem em quatro coisas ao mesmo tempo: a presença do map, a
+presença de `completedAt`, a presença de `reportedBy`, e os 33 bytes de nulos
+explícitos que o JSON do `EXM-00001` paga e o do `EXM-00004` não. Atribuir os
+12,7 pontos inteiros ao map seria creditar a uma variável o efeito de quatro.
+
+**O recorte controlado** mantém tudo constante menos as chaves: o mesmo
+`EXM-00004`, com `result.values` esvaziado.
+
+| Recorte | Razão | O que muda |
+|---|---|---|
+| `EXM-00004` com `values: {}` | **0,4122** | o exame completo, sem nenhuma chave de map |
+| `EXM-00004` real (1 chave) | **0,4643** | a mesma coisa, mais uma chave |
+
+O map responde por **+5,2 pontos** dos +12,7 — cerca de **41%**. Os outros
+59% são o payload de um exame concluído, não o map.
+
+**A tendência** confirma o mecanismo com exames reais do seed, um por
+cardinalidade, todos `completed` e todos com `notes: null`:
+
+| Chaves | Exame | Tipo | Razão |
+|---|---|---|---|
+| 1 | `EXM-00004` | `tsh` | 0,4643 |
+| 2 | `EXM-00016` | `blood_count` | 0,5140 |
+| 3 | `EXM-00028` | `cholesterol` | 0,5336 |
+
+Mais chaves, menos vantagem, monotonicamente — e é isso que sustenta a
+conclusão: a vantagem do Protobuf vem de comprimir **estrutura conhecida
+antecipadamente**, não dado arbitrário. (A série não é um delta controlado:
+os tipos diferem, e com eles o comprimento dos nomes das chaves. O delta
+controlado é o da tabela anterior.)
 
 ## Por que o Protobuf ganha — e o que isso significa
 
@@ -176,9 +217,8 @@ vezes, o arquivo não deve mudar (byte a byte, confirmado com `diff`).
 ## O custo do HATEOAS
 
 O nível 3 do REST acrescenta `_links` sobre o nível 2. Em vez de medir isso
-num exame só — `EXM-00001` sozinho dá 121,2%, que fica no decil superior da
-distribuição real e seria lido como regra — `hateoasCost` mede os **200**
-exames do seed e reporta a distribuição:
+num exame só, `hateoasCost` mede os **200** exames do seed e reporta a
+distribuição:
 
 | Estatística | Valor | Exame |
 |---|---|---|
@@ -186,6 +226,21 @@ exames do seed e reporta a distribuição:
 | Máximo | 127,8% | `EXM-00194` |
 | Média | 103,8% | — |
 | Mediana | 121,5% | — |
+
+**A média de 103,8% não descreve exame nenhum.** A distribuição é *bimodal*,
+não uma faixa contínua — e é esse o motivo real para não medir numa amostra
+só:
+
+| Grupo | n | Faixa |
+|---|---|---|
+| `completed` | 50 | 42,4% – 50,8% |
+| todo o resto | 150 | 119,4% – 127,8% |
+
+Não existe um único exame entre 50,8% e 119,4%. A média cai no vazio entre os
+dois modos; a mediana (121,5%) descreve o grupo maior. Qualquer amostra única
+cairia num dos dois modos e esconderia o outro — `EXM-00001`, por exemplo, dá
+121,2%, o que é mediano e perfeitamente representativo *dos 150 exames não
+concluídos*, e completamente enganoso sobre os outros 50.
 
 Achado interessante, verificado exame a exame: `EXM-00036` é **completo**
 (`status: 'completed'`) — tem o corpo maior (ganha `completedAt` e um

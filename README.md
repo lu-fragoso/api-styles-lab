@@ -59,14 +59,26 @@ Os resultados ficam versionados em `benchmark/`, com o script que os gerou — a
 ### Primeiro número
 
 A primeira medição versionada do repositório: bytes serializados, Protobuf
-contra JSON, nos mesmos exames do seed. Os números abaixo são **sem
-compressão** — mas, como os parágrafos seguintes mostram, nem toda a
-vantagem que eles exibem é estrutural; parte dela é evitável do lado REST:
+contra JSON, nos mesmos exames do seed.
+
+**A conclusão, em três linhas:** sem compressão, o Protobuf é **2,57× menor**
+que o JSON do nível 2 ao listar 50 exames. Ligando gzip nos dois lados, a
+vantagem cai para **~1,22×**. E cerca de **15%** da margem bruta não é mérito
+do protocolo — é um hábito do lado REST que qualquer API JSON abandona numa
+linha.
 
 | Cenário | JSON (REST) | Protobuf (gRPC) | Razão |
 |---|---|---|---|
 | A — 1 exame | 184 B | 62 B | 0,337 |
 | B — 50 exames | 10.236 B | 3.984 B | 0,3892 |
+
+Os dois lados contam **só o payload serializado** — sem o frame de 5 bytes do
+gRPC, sem HPACK, sem cabeçalho HTTP de nenhum dos dois. É simétrico, mas
+"bytes de payload" e "bytes transmitidos" não são a mesma pergunta.
+
+O resto desta seção são as ressalvas que sustentam aqueles três números.
+Elas vêm depois da conclusão de propósito — nenhuma delas é opcional, e são
+elas que separam uma medição de um slide.
 
 Sob gzip a margem encolhe bastante: no cenário B, a razão sobe de 0,3892
 para **0,8229** — a vantagem bruta de 2,57× cai para ~1,22× depois que a
@@ -74,8 +86,8 @@ compressão genérica já resolve boa parte da mesma redundância (nomes de
 campo repetidos) que o Protobuf também ataca. No cenário A o protobuf chega
 a *crescer* sob gzip (62 → 74 bytes): no payload pequeno, o overhead fixo
 do formato gzip supera o ganho de compressão. **Ressalva sobre esse 0,8229
-especificamente:** o seed é sintético e repetitivo (5 médicos, 20 pacientes,
-4 convênios, 5 especialidades, reciclados a cada poucos exames), o que
+especificamente:** o seed é sintético e repetitivo (20 ids de paciente, 5
+CRMs, 5 tipos e 4 status reciclados a cada poucos exames), o que
 deixa o JSON do cenário B artificialmente compressível — o número é um
 **teto otimista** para o quanto o gzip ajudaria um JSON de produção, não
 uma previsão. A *direção* do achado (gzip encolhe muito a margem) é
@@ -103,17 +115,25 @@ Protobuf **não vem de schema compartilhado** como o resto — vem de um
 hábito do lado REST que é trivialmente evitável, e que inflaria a
 comparação se fosse atribuído ao protocolo.
 
-Medido à parte: comparando `EXM-00001` (sem `result`, razão 0,337) com
-`EXM-00004` (primeiro exame completo do seed, com um `result` que inclui um
-`map<string, double>`), a razão sobe para **0,4643** — é onde a vantagem do
-Protobuf mais desaba, porque chave de mapa (`"hemoglobin"`, `"fasting"`...)
-é dado, não schema, e trafega por extenso nos dois lados.
+Medido à parte, e onde a vantagem do Protobuf mais desaba: o
+`map<string, double>` de `result.values`. Chave de mapa é dado, não schema —
+`"hemoglobin"`, `"fasting"` trafegam por extenso nos dois lados. Esvaziando o
+map de `EXM-00004` e deixando todo o resto idêntico, a razão vai de **0,4122**
+para **0,4643**; a série sobre exames reais do seed sobe monotonicamente com
+a cardinalidade (1 chave 0,4643 → 2 chaves 0,5140 → 3 chaves 0,5336). O
+recorte precisa ser esse: comparar um exame sem `result` com um completo
+mexe em quatro variáveis ao mesmo tempo e creditaria ao map o efeito das
+outras três.
 
 Também medido à parte: o HATEOAS do nível 3 (REST) custa, sobre os 200
 exames do seed, entre **42,4% e 127,8%** de overhead de payload sobre o
-nível 2, com **média de 103,8%** — a faixa depende de o exame estar
-`completed` (corpo maior, menos links) ou não; um único exame não
-representa a distribuição, por isso a faixa, nunca um número só.
+nível 2. A distribuição é **bimodal**, não uma faixa contínua: os 50 exames
+`completed` custam de 42,4% a 50,8% (corpo maior, menos links), os outros 150
+custam de 119,4% a 127,8%, e **não existe um único exame entre os dois
+grupos**. A média de 103,8% cai no vazio entre eles e não descreve exame
+nenhum; a mediana é 121,5%. É exatamente por isso que a medição é uma
+distribuição sobre 200 exames e nunca um número só — qualquer amostra única
+cairia num dos modos e esconderia o outro.
 
 Reproduzir: `yarn benchmark:payload` — o CI roda este comando e falha se o
 `results.json` versionado ficar desatualizado. Método completo, escopo do
@@ -122,7 +142,7 @@ que não está medido e cada ressalva acima, uma a uma, em
 
 ## A decisão registrada
 
-O veredito fica em `docs/adr-001-escolha-de-estilo-de-api.md`, no formato ADR: contexto, opções consideradas, escolha, e **o que foi abandonado ao escolher**. Esta última parte é a que normalmente falta — e é a única que prova que houve trade-off e não preferência.
+O veredito **ficará** em `docs/adr-001-escolha-de-estilo-de-api.md` (ainda não escrito — ver o roadmap), no formato ADR: contexto, opções consideradas, escolha, e **o que foi abandonado ao escolher**. Esta última parte é a que normalmente falta — e é a única que prova que houve trade-off e não preferência. Ele vem depois do benchmark de latência, porque metade do argumento depende daqueles números.
 
 ## Origem acadêmica
 
@@ -163,7 +183,8 @@ yarn install
 docker compose up --build
 ```
 
-Os quatro níveis de maturidade REST sobem simultaneamente:
+Sobem cinco serviços simultaneamente — os quatro níveis de maturidade REST
+e o gRPC:
 
 | Nível | Porta | Característica |
 |---|---|---|
@@ -218,4 +239,23 @@ node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register
 "
 ```
 
-Testes: `yarn test` (90 testes)
+A resposta:
+
+```js
+{
+  id: 'EXM-00001',
+  patientId: 'PAT-0001',
+  requesterCrm: 'CRM-10000',
+  type: 'EXAM_TYPE_BLOOD_COUNT',
+  status: 'EXAM_STATUS_REQUESTED',
+  requestedAt: '2026-01-01T00:00:00.000Z'
+}
+```
+
+Repare no que **não** está ali: `completedAt` e `result` sumiram em vez de
+virarem `null`. São `optional` no `.proto`, e um campo ausente não custa byte
+nenhum. É essa a assimetria que responde por ~15% da margem bruta medida
+acima — e o mesmo `GET /exams/EXM-00001` no nível 2 do REST devolve
+`"completedAt":null,"result":null` por extenso.
+
+Testes: `yarn test` (94 testes)
