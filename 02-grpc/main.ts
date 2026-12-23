@@ -3,7 +3,7 @@ import { NestFactory } from '@nestjs/core'
 import { MicroserviceOptions, Transport } from '@nestjs/microservices'
 import { join } from 'node:path'
 import { AppModule } from './app.module'
-import { LOADER_OPTIONS } from './grpc-client'
+import { LOADER_OPTIONS } from './loader-options'
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.createMicroservice<MicroserviceOptions>(AppModule, {

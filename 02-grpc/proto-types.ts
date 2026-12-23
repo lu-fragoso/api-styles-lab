@@ -19,9 +19,17 @@ export interface ProtoExam {
   result?: ProtoExamResult
 }
 
+/** `status` e tipado `string | number` de proposito. Com `enums: String` o
+ *  proto-loader devolve o NOME declarado no .proto para todo valor conhecido
+ *  — mas um cliente de outra linguagem pode mandar um numero fora da faixa do
+ *  enum (`99`), e nesse caso o que chega aqui e o proprio `99`, nao uma
+ *  string. Anotar so `string` seria mentir sobre a entrada; `fromProtoStatus`
+ *  lida com os dois casos e o controller traduz para INVALID_ARGUMENT. E a
+ *  mesma regra do nivel 2 do REST, que tipa a query string como `string`
+ *  justamente por nada validar o que chega. */
 export interface ProtoListExamsRequest {
   patientId?: string
-  status?: string
+  status?: string | number
   limit?: number
 }
 
@@ -33,5 +41,7 @@ export interface ProtoListExamsResponse {
 export interface ProtoRequestExamRequest {
   patientId: string
   requesterCrm: string
-  type: string
+  /** Mesmo motivo de `ProtoListExamsRequest.status`: um cliente conforme pode
+   *  entregar um numero fora da faixa do enum. */
+  type: string | number
 }

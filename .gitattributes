@@ -1,0 +1,14 @@
+# LF no repositório e no working tree, em qualquer sistema.
+#
+# Não é preferência de estilo: `benchmark/payload/results.json` é regenerado
+# por `yarn benchmark:payload` e o CI falha se o arquivo versionado divergir
+# (`git diff --exit-code`). Com `core.autocrlf=true` — o default de quem
+# instala o Git no Windows — o checkout entregaria CRLF, o script reescreveria
+# LF, e o guarda dispararia por fim de linha em vez de por medição mudada.
+* text=auto eol=lf
+
+# Binários: nunca normalizar.
+*.png binary
+*.jpg binary
+*.gif binary
+*.pdf binary

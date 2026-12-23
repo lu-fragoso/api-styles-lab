@@ -1,6 +1,12 @@
-import { credentials, loadPackageDefinition, type Client } from '@grpc/grpc-js'
+import {
+  credentials,
+  loadPackageDefinition,
+  type Client,
+  type ServiceClientConstructor,
+} from '@grpc/grpc-js'
 import { loadSync } from '@grpc/proto-loader'
 import { join } from 'node:path'
+import { LOADER_OPTIONS } from './loader-options'
 import type {
   ProtoExam,
   ProtoListExamsRequest,
@@ -15,20 +21,13 @@ export interface ExamsClient {
   close(): void
 }
 
-/** As mesmas opcoes de carregamento usadas pelo servidor. Divergir aqui
- *  faria cliente e servidor interpretarem o mesmo .proto de formas
- *  diferentes — o tipo de defeito que so aparece sob carga. */
-export const LOADER_OPTIONS = {
-  keepCase: false,
-  enums: String,
-  defaults: true,
-  oneofs: true,
-} as const
-
 export function createExamsClient(url: string): ExamsClient {
   const definition = loadSync(join(__dirname, 'exams.proto'), LOADER_OPTIONS)
-  const proto = loadPackageDefinition(definition) as any
-  const raw: Client = new proto.exams.ExamsService(url, credentials.createInsecure())
+  const proto = loadPackageDefinition(definition)
+  const ExamsService = proto.exams as unknown as {
+    ExamsService: ServiceClientConstructor
+  }
+  const raw: Client = new ExamsService.ExamsService(url, credentials.createInsecure())
 
   const call = <Req, Res>(method: string) => (request: Req): Promise<Res> =>
     new Promise((resolve, reject) => {

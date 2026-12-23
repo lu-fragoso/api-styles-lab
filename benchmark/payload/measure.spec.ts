@@ -1,10 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { measurePayloads } from './measure'
 
+// Pinos do cenario B, declarados em cima para que o numero publicado no
+// README tenha um lugar obvio onde e afirmado.
+const SCENARIO_B_REST_BYTES = 10_236
+const SCENARIO_B_GRPC_BYTES = 3_984
+
 describe('payload measurement', () => {
   const report = measurePayloads()
 
-  it('produces identical output on successive runs', () => {
+  it('produces identical output when called twice in the same process', () => {
+    // Nome deliberadamente estreito: isto mede idempotencia IN-PROCESS, nao
+    // reprodutibilidade entre execucoes. Pelo mesmo motivo que
+    // `docs/dominio.md` da para o seed, comparar duas chamadas no mesmo
+    // processo passaria igual se algum valor viesse do relogio, porque as
+    // duas leriam o mesmo instante. O guarda de verdade entre execucoes e o
+    // `git diff --exit-code benchmark/payload/results.json` do CI; os pinos
+    // de bytes abaixo sao o que torna o numero commitado load-bearing aqui.
     expect(measurePayloads()).toEqual(report)
   })
 
@@ -22,21 +34,27 @@ describe('payload measurement', () => {
     }
   })
 
-  it('uses the same exams for both sides of each comparison', () => {
-    // Guarda contra a falha silenciosa mais provavel: medir conjuntos
-    // diferentes e atribuir a diferenca ao protocolo.
+  it('derives both sides of each comparison from one list, with an explicit rest shape', () => {
+    // A falha silenciosa mais provavel deste arquivo seria medir conjuntos
+    // diferentes dos dois lados e atribuir a diferenca ao protocolo. Ela
+    // deixou de ser representavel: `scenario()` recebe UMA lista e deriva o
+    // valor JSON dela, entao o que sobra para testar e a escolha de forma.
+    expect(report.scenarios[0].restShape).toBe('single')
+    expect(report.scenarios[1].restShape).toBe('array')
     expect(report.scenarios[0].sampleIds).toEqual(['EXM-00001'])
     expect(report.scenarios[1].sampleIds).toHaveLength(50)
     expect(report.scenarios[1].sampleIds[0]).toBe('EXM-00001')
   })
 
-  it('pins the measured byte counts for scenario A', () => {
-    // Duas linhas que tornam o numero commitado load-bearing hoje: uma
+  it('pins the measured byte counts for both scenarios', () => {
+    // Pinos literais tornam os numeros commitados load-bearing: uma
     // regressao de 62 para 620 bytes passaria verde em qualquer teste que
-    // so assere desigualdade. O guarda-chuva completo (results.json nao
-    // pode mudar sem commit) chega na Task 4, via CI.
+    // so assere desigualdade. O cenario B era o unico sem pino — e e o que
+    // alimenta o titular "2,57x menor" do README.
     expect(report.scenarios[0].restBytes).toBe(184)
     expect(report.scenarios[0].grpcBytes).toBe(62)
+    expect(report.scenarios[1].restBytes).toBe(SCENARIO_B_REST_BYTES)
+    expect(report.scenarios[1].grpcBytes).toBe(SCENARIO_B_GRPC_BYTES)
   })
 
   it('reports gzip shrinking both payloads in the fifty-exam scenario', () => {
@@ -85,11 +103,31 @@ describe('payload measurement', () => {
     )
   })
 
-  it('measures the map field as narrowing the protobuf advantage', () => {
-    // Chave de mapa e dado, nao schema: viaja em ambos os lados, por isso
-    // a razao sobe quando o exame tem `result`.
-    expect(report.mapField.ratioWithResult).toBeGreaterThan(report.mapField.ratioWithoutResult)
+  it('isolates the map cost on one exam instead of inferring it from two', () => {
+    // O recorte controlado: MESMO exame, `result.values` esvaziado. Tudo o
+    // mais (completedAt, reportedBy, notes) fica identico, entao a diferenca
+    // e o custo das chaves e so dele. Comparar EXM-00001 com EXM-00004
+    // mistura quatro variaveis — por isso aquele par nao e "a prova".
+    const { ratioWithResult, ratioWithEmptyMap, ratioWithoutResult } = report.mapField
+    expect(ratioWithResult).toBeGreaterThan(ratioWithEmptyMap)
+    expect(ratioWithEmptyMap).toBeLessThan(ratioWithResult)
+    // O delta controlado e MENOR que o delta entre os dois exames: a maior
+    // parte da subida vem do payload de um exame concluido, nao do map.
+    expect(ratioWithResult - ratioWithEmptyMap).toBeLessThan(
+      ratioWithResult - ratioWithoutResult,
+    )
     expect(report.mapField.withoutResultExamId).toBe('EXM-00001')
+  })
+
+  it('measures a monotonic rise in the ratio as map cardinality grows', () => {
+    // A tendencia que sustenta o mecanismo declarado: mais chaves, menos
+    // vantagem. Tres exames reais do seed, todos `completed` e todos com
+    // `notes: null`.
+    const series = report.mapField.byKeyCount
+    expect(series.map((s) => s.keys)).toEqual([1, 2, 3])
+    for (let i = 1; i < series.length; i++) {
+      expect(series[i].ratio).toBeGreaterThan(series[i - 1].ratio)
+    }
   })
 
   it('measures the hateoas cost as a distribution over all 200 exams, not a single sample', () => {
@@ -98,6 +136,12 @@ describe('payload measurement', () => {
     expect(report.hateoasCost.maxPercent).toBeGreaterThan(report.hateoasCost.minPercent)
     expect(report.hateoasCost.meanPercent).toBeGreaterThan(report.hateoasCost.minPercent)
     expect(report.hateoasCost.meanPercent).toBeLessThan(report.hateoasCost.maxPercent)
+    // A mediana precisa ser um numero: com TOTAL_EXAMS impar, um indice
+    // fracionario devolveria `undefined` e NaN passaria como `null` no
+    // results.json sem ninguem notar.
+    expect(Number.isFinite(report.hateoasCost.medianPercent)).toBe(true)
+    expect(report.hateoasCost.medianPercent).toBeGreaterThan(report.hateoasCost.minPercent)
+    expect(report.hateoasCost.medianPercent).toBeLessThan(report.hateoasCost.maxPercent)
   })
 
   it('records only the node major, so a patch bump does not trip the CI diff guard', () => {

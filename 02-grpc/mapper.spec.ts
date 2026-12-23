@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { Exam } from '@shared/domain'
 import { EXAM_STATUSES, EXAM_TYPES } from '@shared/domain'
 import { generateExams } from '@shared/seed/seed'
-import { LOADER_OPTIONS } from './grpc-client'
+import { LOADER_OPTIONS } from './loader-options'
 import { fromProtoExam, toProtoExam, toProtoStatus, toProtoType } from './mapper'
 
 // A forma que o @grpc/proto-loader devolve para um enum não é tipada em
@@ -67,7 +67,7 @@ describe('protobuf contract synchronization', () => {
   // Carrega o .proto de verdade com o proto-loader (não uma string hardcoded):
   // isso também confirma que o arquivo analisa sem erro, o que nenhum outro
   // teste da suíte verifica.
-  // LOADER_OPTIONS vem de grpc-client.ts: a mesma fonte usada por cliente e
+  // LOADER_OPTIONS vem de loader-options.ts: a mesma fonte usada por cliente e
   // servidor. Uma copia local aqui ficaria cega a uma divergencia futura — se
   // alguem mudasse LOADER_OPTIONS, este teste de drift continuaria passando
   // com a copia antiga enquanto cliente e servidor interpretassem o .proto de

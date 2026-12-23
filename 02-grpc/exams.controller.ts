@@ -43,10 +43,23 @@ export class ExamsController {
       }
     }
 
+    // `limit` e int32: o cliente PODE mandar negativo, e `slice(0, -5)`
+    // descartaria silenciosamente os 5 ultimos em vez de falhar. Os niveis
+    // REST ja respondem 400 nesse caso; a superficie de filtro precisa ser a
+    // mesma nos dois transportes, senao o benchmark compara duas APIs
+    // diferentes e credita a diferenca ao protocolo. Zero segue ate o
+    // repositorio e devolve pagina vazia, exatamente como `?limit=0`.
+    const limit = request.limit
+    if (limit !== undefined && limit < 0) {
+      throw new RpcException({
+        code: GrpcStatus.INVALID_ARGUMENT,
+        message: `invalid limit: ${limit}`,
+      })
+    }
+
     // `total` e a contagem SEM limite, igual ao nivel 3 do REST.
     const matching = this.repo.list({ patientId: request.patientId, status })
-    const limit = request.limit
-    const items = limit === undefined || limit === 0 ? matching : matching.slice(0, limit)
+    const items = limit === undefined ? matching : matching.slice(0, limit)
 
     return { items: items.map(toProtoExam), total: matching.length }
   }

@@ -2,6 +2,7 @@
   "scenarios": [
     {
       "name": "A: one exam",
+      "restShape": "single",
       "sampleIds": [
         "EXM-00001"
       ],
@@ -14,6 +15,7 @@
     },
     {
       "name": "B: fifty exams",
+      "restShape": "array",
       "sampleIds": [
         "EXM-00001",
         "EXM-00002",
@@ -90,10 +92,32 @@
     "scenarioBRatioWithoutNullsTopLevelOnly": 0.4436
   },
   "mapField": {
+    "note": "ratioWithoutResult vs ratioWithResult compara exames diferentes e portanto NAO isola o map (difere tambem em completedAt, reportedBy e nos nulos do JSON). O isolamento e ratioWithEmptyMap: o mesmo exame de withResultExamId com result.values vazio. byKeyCount mostra a tendencia por cardinalidade sobre exames reais do seed.",
     "ratioWithoutResult": 0.337,
     "ratioWithResult": 0.4643,
     "withoutResultExamId": "EXM-00001",
-    "withResultExamId": "EXM-00004"
+    "withResultExamId": "EXM-00004",
+    "ratioWithEmptyMap": 0.4122,
+    "byKeyCount": [
+      {
+        "keys": 1,
+        "examId": "EXM-00004",
+        "examType": "tsh",
+        "ratio": 0.4643
+      },
+      {
+        "keys": 2,
+        "examId": "EXM-00016",
+        "examType": "blood_count",
+        "ratio": 0.514
+      },
+      {
+        "keys": 3,
+        "examId": "EXM-00028",
+        "examType": "cholesterol",
+        "ratio": 0.5336
+      }
+    ]
   },
   "hateoasCost": {
     "sampleSize": 200,

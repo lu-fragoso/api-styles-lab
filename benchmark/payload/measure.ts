@@ -4,12 +4,16 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import type { Exam } from '@shared/domain'
 import { generateExams } from '@shared/seed/seed'
-import { LOADER_OPTIONS } from '../../02-grpc/grpc-client'
+import { LOADER_OPTIONS } from '../../02-grpc/loader-options'
 import { toProtoExam } from '../../02-grpc/mapper'
 import { withLinks } from '../../01-rest/nivel-3/hateoas'
 
 export interface ScenarioReport {
   name: string
+  /** `'single'` = GET /exams/:id devolve um objeto solto; `'array'` =
+   *  GET /exams devolve um array solto. A forma vem do endpoint real, nunca
+   *  de `list.length === 1`. */
+  restShape: 'single' | 'array'
   sampleIds: string[]
   restBytes: number
   grpcBytes: number
@@ -65,13 +69,29 @@ export interface NullFieldReport {
 }
 
 /** `map<string, double>` e dado, nao schema: a chave (`"hemoglobin"`,
- *  `"fasting"`, ...) trafega em ambos os lados, do mesmo jeito. Compara um
- *  exame sem `result` com um exame completo para isolar o efeito. */
+ *  `"fasting"`, ...) trafega em ambos os lados, do mesmo jeito — entao a
+ *  vantagem do Protobuf encolhe conforme o map cresce.
+ *
+ *  Comparar um exame sem `result` com um exame completo NAO isola esse
+ *  efeito: os dois diferem tambem em `completedAt`, em `reportedBy` e nos
+ *  nulos que o exame incompleto paga em JSON. Por isso ha dois recortes:
+ *  `ratioWithEmptyMap` pega o MESMO exame completo com o map esvaziado (tudo
+ *  constante menos as chaves — este e o isolamento), e `byKeyCount` mostra a
+ *  tendencia sobre exames reais do seed com 1, 2 e 3 chaves. */
 export interface MapFieldReport {
+  note: string
   ratioWithoutResult: number
   ratioWithResult: number
   withoutResultExamId: string
   withResultExamId: string
+  /** O mesmo `withResultExamId`, com `result.values` vazio. A diferenca para
+   *  `ratioWithResult` e o custo das chaves do map, e so dele. */
+  ratioWithEmptyMap: number
+  /** Um exame real do seed para cada cardinalidade de map, mesmo status
+   *  (`completed`) e mesmo `notes: null`. Os tipos diferem (e com eles os
+   *  nomes das chaves), entao a serie mostra a tendencia, nao um delta
+   *  controlado — o controlado e `ratioWithEmptyMap`. */
+  byKeyCount: { keys: number; examId: string; examType: string; ratio: number }[]
 }
 
 /** Distribuicao sobre os 200 exames do seed, nao uma amostra unica — um
@@ -170,16 +190,21 @@ export function measurePayloads(): PayloadReport {
 
   const serializeExam = (exam: (typeof exams)[number]): Buffer => Exam.serialize(toProtoExam(exam))
 
-  // A forma de cada lado vem do endpoint real que ela representa, nunca
-  // inferida do tamanho da lista: GET /exams/:id (nivel 2) devolve um objeto
-  // solto, GET /exams devolve um array solto — nenhum dos dois e "array de
-  // um elemento", entao a forma e passada explicitamente, nao deduzida de
-  // `list.length === 1`.
+  // Os dois lados sao derivados da MESMA `list`. A forma do lado REST e
+  // passada como tag explicita, nunca inferida de `list.length === 1`: GET
+  // /exams/:id (nivel 2) devolve um objeto solto, GET /exams devolve um array
+  // solto, e "array de um elemento" nao e nenhum dos dois.
+  //
+  // O parametro era antes um `restValue: unknown` solto, o que deixava medir
+  // conjuntos diferentes dos dois lados e atribuir a diferenca ao protocolo —
+  // a falha silenciosa mais provavel deste arquivo. Com uma lista so, ela
+  // deixa de ser representavel em vez de ficar dependendo de um teste.
   const scenario = (
     name: string,
     list: (typeof exams)[number][],
-    restValue: unknown,
+    restShape: 'single' | 'array',
   ): ScenarioReport => {
+    const restValue = restShape === 'single' ? list[0] : list
     const restJson = JSON.stringify(restValue)
     const restBytes = Buffer.byteLength(restJson, 'utf8')
     const buffers = list.map(serializeExam)
@@ -189,6 +214,7 @@ export function measurePayloads(): PayloadReport {
     const grpcBytesGzip = gzipBytes(grpcBuffer)
     return {
       name,
+      restShape,
       sampleIds: list.map((e) => e.id),
       restBytes,
       grpcBytes,
@@ -199,7 +225,10 @@ export function measurePayloads(): PayloadReport {
     }
   }
 
-  const scenarios = [scenario('A: one exam', one, one[0]), scenario('B: fifty exams', fifty, fifty)]
+  const scenarios = [
+    scenario('A: one exam', one, 'single'),
+    scenario('B: fifty exams', fifty, 'array'),
+  ]
 
   // Envelope real do gRPC: ListExamsResponse embute os 50 Exam como campo
   // repeated (cada um ganha um tag+length que o Exam isolado, servindo de
@@ -244,16 +273,41 @@ export function measurePayloads(): PayloadReport {
   // completo do seed e EXM-00004 (mesma garantia, ver shared/seed/seed.ts).
   const withoutResultExam = one[0]
   const withResultExam = exams.find((e) => e.result !== null)
-  if (withResultExam === undefined) {
+  // A segunda condicao e o que estreita o tipo de `result` para o uso abaixo:
+  // `find` por `e.result !== null` acha o exame certo, mas nao ensina nada ao
+  // compilador sobre a propriedade.
+  if (withResultExam === undefined || withResultExam.result === null) {
     throw new Error('seed produced no completed exam to measure the map field against')
   }
   const ratioFor = (exam: (typeof exams)[number]): number =>
     Number((serializeExam(exam).length / jsonBytes(exam)).toFixed(4))
+  // Mesmo exame, map esvaziado: isola o custo das chaves sem mexer em mais
+  // nada (completedAt, reportedBy e notes continuam identicos).
+  const withEmptyMap = {
+    ...withResultExam,
+    result: { ...withResultExam.result, values: {} },
+  }
+
+  // Um exame completo por cardinalidade de map, com `notes` sempre nulo para
+  // que a unica variavel declarada seja o numero de chaves.
+  const byKeyCount = [1, 2, 3].map((keys) => {
+    const exam = exams.find(
+      (e) => e.result !== null && e.result.notes === null && Object.keys(e.result.values).length === keys,
+    )
+    if (exam === undefined) {
+      throw new Error(`seed produced no completed exam with ${keys} result key(s)`)
+    }
+    return { keys, examId: exam.id, examType: exam.type, ratio: ratioFor(exam) }
+  })
+
   const mapField: MapFieldReport = {
+    note: 'ratioWithoutResult vs ratioWithResult compara exames diferentes e portanto NAO isola o map (difere tambem em completedAt, reportedBy e nos nulos do JSON). O isolamento e ratioWithEmptyMap: o mesmo exame de withResultExamId com result.values vazio. byKeyCount mostra a tendencia por cardinalidade sobre exames reais do seed.',
     ratioWithoutResult: ratioFor(withoutResultExam),
     ratioWithResult: ratioFor(withResultExam),
     withoutResultExamId: withoutResultExam.id,
     withResultExamId: withResultExam.id,
+    ratioWithEmptyMap: ratioFor(withEmptyMap),
+    byKeyCount,
   }
 
   // Custo do HATEOAS como distribuicao sobre os 200 exames do seed — ver o
@@ -264,8 +318,14 @@ export function measurePayloads(): PayloadReport {
     return { id: exam.id, percent: ((hateoasBytes - plainBytes) / plainBytes) * 100 }
   })
   const sortedByPercent = [...costs].sort((a, b) => a.percent - b.percent)
-  const midpoint = sortedByPercent.length / 2
-  const medianPercent = (sortedByPercent[midpoint - 1].percent + sortedByPercent[midpoint].percent) / 2
+  // `Math.floor` + o ramo impar: com TOTAL_EXAMS impar, `sorted[n / 2]` seria
+  // um indice fracionario, `undefined`, e a mediana sairia NaN — serializada
+  // como `null` no results.json, passando por um valor legitimo.
+  const mid = Math.floor(sortedByPercent.length / 2)
+  const medianPercent =
+    sortedByPercent.length % 2 === 0
+      ? (sortedByPercent[mid - 1].percent + sortedByPercent[mid].percent) / 2
+      : sortedByPercent[mid].percent
   const meanPercent = costs.reduce((total, c) => total + c.percent, 0) / costs.length
   const hateoasCost: HateoasCostReport = {
     sampleSize: costs.length,

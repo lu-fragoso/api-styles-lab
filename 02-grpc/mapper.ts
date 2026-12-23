@@ -28,7 +28,11 @@ export function toProtoStatus(s: ExamStatus): string {
   return STATUS_TO_PROTO[s]
 }
 
-export function fromProtoStatus(s: string): ExamStatus {
+// Aceita `string | number` porque e isso que pode chegar na pratica: com
+// `enums: String` o proto-loader devolve o nome declarado para todo valor
+// conhecido, mas um numero fora da faixa do enum chega como numero. Os dois
+// casos caem no mesmo caminho de erro.
+export function fromProtoStatus(s: string | number): ExamStatus {
   const status = PROTO_TO_STATUS[s]
   if (status === undefined) {
     throw new Error(
@@ -44,7 +48,8 @@ export function toProtoType(t: ExamType): string {
   return TYPE_TO_PROTO[t]
 }
 
-export function fromProtoType(t: string): ExamType {
+// Ver o comentario de fromProtoStatus sobre `string | number`.
+export function fromProtoType(t: string | number): ExamType {
   const type = PROTO_TO_TYPE[t]
   if (type === undefined) {
     throw new Error(
