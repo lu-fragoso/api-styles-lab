@@ -3,7 +3,7 @@
 [![CI](https://github.com/lu-fragoso/api-styles-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/lu-fragoso/api-styles-lab/actions/workflows/ci.yml)
 
 > O mesmo recurso exposto em quatro estilos de API, medido lado a lado.
-> **Status:** REST implementado nos quatro níveis de Richardson, gRPC e GraphQL implementados, com duas medições versionadas — bytes de payload e idas e voltas da visão composta. WebSocket e o benchmark de latência em k6 pendentes.
+> **Status:** os quatro estilos implementados — REST nos quatro níveis de Richardson, gRPC, GraphQL e WebSocket —, com três medições versionadas: bytes de payload, idas e voltas da visão composta e o custo de descobrir uma mudança de estado. Pendentes: o benchmark de latência em k6 e o ADR.
 
 ## A decisão que este repositório investiga
 
@@ -20,7 +20,7 @@ Escolhido porque cada estilo tem um fluxo em que genuinamente vence e outro em q
 | Ler / listar exames | **REST** | Recurso identificável por URL; CRUD puro |
 | Solicitar exame | **gRPC** | É um comando, não um recurso; contrato forte |
 | Visão composta: exame + paciente + médico + 3 anteriores | **GraphQL** | REST nível 2 exige **5** idas e voltas — medido, não estimado; GraphQL resolve em uma |
-| "Resultado ficou pronto" | **WebSocket** | O servidor empurra; o cliente não fica perguntando |
+| "Resultado ficou pronto" | **WebSocket** | O servidor empurra: **24** requisições de polling contra **3** mensagens — medido, não estimado. E o polling que pergunta menos para gastar menos deixa de ver **2 das 3** transições |
 
 Um recurso só, quatro fluxos, quatro vencedores diferentes.
 
@@ -37,7 +37,7 @@ Este é o ponto mais importante do repositório. Se cada implementação tiver s
 | `01-rest/` | REST sobre HTTP | **Implementado** | Os quatro níveis do **Modelo de Maturidade de Richardson** — do nível 0 (sem convenção de URL) ao nível 3 (HATEOAS), cada nível num subdiretório |
 | `02-grpc/` | RPC | **Implementado** | Contrato em Protocol Buffers sobre HTTP/2 — mesmo domínio e repositório dos quatro níveis REST, servido na porta 3010 |
 | `03-graphql/` | GraphQL | **Implementado** | Contrato schema-first em SDL (`03-graphql/schema.graphql`) servido na porta 3020 — o cliente define a forma da resposta e a visão composta inteira cabe numa requisição. É também onde o **N+1** aparece, medido com e sem DataLoader |
-| `04-websocket/` | WebSocket | Pendente | Canal full-duplex sobre uma única conexão TCP |
+| `04-websocket/` | WebSocket | **Implementado** | Canal full-duplex sobre uma única conexão TCP — upgrade em `/events` na porta 3030. É o único dos quatro que **não responde a perguntas** — e, por isso, o único que precisa compartilhar processo com quem produz o evento: a porta 3030 serve o canal **e** a superfície REST do nível 3 (ver "Como rodar"), e por isso o único que precisou de uma peça nova: um emissor de eventos em `shared/`, que não sabe que WebSocket existe, para que nenhum estilo de API dependa de outro |
 
 ## Como a decisão será medida
 
@@ -48,13 +48,15 @@ Opinião sem número é slide. Este repositório mede:
 | **A** — ler 1 exame | Linha de base; overhead puro de cada protocolo |
 | **B** — listar 50 exames | Tamanho de payload (JSON vs Protobuf) |
 | **C** — visão composta | Número de idas e voltas. É aqui que REST sangra e GraphQL justifica sua existência |
-| **D** — notificar resultado | Latência do evento: WebSocket vs polling REST |
+| **D** — notificar resultado | WebSocket contra polling REST: requisições, bytes e **ciclos** de atraso até a descoberta — já medido (ver "Terceiro número"). O mesmo em milissegundos é o que falta, e é do k6 |
 
-Métricas: latência **p50 e p95**, bytes trafegados, número de round-trips, uso de CPU. Ferramenta: **k6**.
+Métricas **já publicadas**: bytes trafegados, número de idas e voltas, e ciclos de atraso até a descoberta — as três com artefato versionado e guarda de CI.
+
+Métricas **ainda não medidas**, e por isso no futuro: latência **p50 e p95** e uso de CPU, com **k6**. Enquanto o benchmark de latência não existir, nenhuma afirmação deste repositório se apoia em tempo — e é de propósito que a palavra "latência" não aparece em nenhuma conclusão acima.
 
 O cenário C é o que carrega o repositório. **Medido, ele não virou ordem de grandeza:** 5 requisições contra 1 e 6,1× em bytes — e o fator de bytes cai para quase nada quando os vieses saem (ver "Segundo número"). A frase que estava aqui antes prometia uma ordem de grandeza; a medição não entregou, e o texto segue o número.
 
-Os resultados ficam versionados em `benchmark/`, com o script que os gerou. Duas medições já estão publicadas: a primeira (bytes serializados, Protobuf contra JSON) em [`benchmark/payload/`](benchmark/payload/README.md) e a segunda (idas e voltas do cenário C, REST contra GraphQL, com o N+1 que o GraphQL cobra em troca) em [`benchmark/roundtrips/`](benchmark/roundtrips/README.md). Resultado sem script reproduzível não é medição, é alegação.
+Os resultados ficam versionados em `benchmark/`, com o script que os gerou. Três medições já estão publicadas: a primeira (bytes serializados, Protobuf contra JSON) em [`benchmark/payload/`](benchmark/payload/README.md), a segunda (idas e voltas do cenário C, REST contra GraphQL, com o N+1 que o GraphQL cobra em troca) em [`benchmark/roundtrips/`](benchmark/roundtrips/README.md) e a terceira (o custo de descobrir uma mudança de estado, polling contra push) em [`benchmark/notification/`](benchmark/notification/README.md). As três têm guarda de CI. Resultado sem script reproduzível não é medição, é alegação.
 
 ### Primeiro número
 
@@ -277,6 +279,161 @@ cabeçalhos contra um não entram na conta — e cada ressalva acima, uma a uma,
 em
 [`benchmark/roundtrips/README.md`](benchmark/roundtrips/README.md).
 
+### Terceiro número
+
+A terceira medição versionada: o custo de **descobrir** que um exame mudou de
+estado, por polling REST contra push por WebSocket. Como nas duas anteriores, a
+tabela lá em cima afirmava isso sem número — *"o servidor empurra; o cliente não
+fica perguntando"* estava publicado desde antes de o WebSocket existir neste
+repositório.
+
+**A conclusão — e a razão não é ela.** Para enxergar **3 transições**, o cliente
+REST mais rápido que este modelo permite gasta **24 requisições** e **8.450
+bytes**, e ainda chega **1 ciclo atrasado** em cada uma; o push gasta **1
+conexão, 3 mensagens, 345 bytes** e **0 ciclos** — 8× menos requisições e 24,5×
+menos bytes. **Mas o achado é descontínuo, não proporcional: passado o espaço
+entre as transições, o polling não chega atrasado — ele deixa de enxergar.** A
+perda começa no intervalo **6** (1 das 3 transições) e chega a **2 das 3** no
+intervalo 12.
+
+E as duas curvas não coincidem, se cruzam: no intervalo 6 o cliente **ainda
+desperdiça 25%** das requisições **e já perde** uma transição — paga pelos dois
+defeitos ao mesmo tempo. O desperdício só zera no intervalo 8, quando a perda já
+está instalada. Quem afinar o intervalo olhando só a taxa de desperdício atravessa
+essa faixa sem ver.
+
+| Descobrir 3 transições | Polling REST (intervalo 1) | Push por WebSocket |
+|---|---|---|
+| Requisições / mensagens | **24** | **3** |
+| Bytes | **8.450** | **345** |
+| Ciclos de atraso | **1, 1, 1** | **0, 0, 0** |
+| Transições não enxergadas | **0** | **0** |
+
+A manchete usa o intervalo **1** de propósito: é o caso mais favorável ao
+polling, e qualquer intervalo maior melhora a comparação para o push. Os dois
+lados também não são duas execuções parecidas com uma guarda conferindo depois
+— a porta 3030 serve o gateway **e** a superfície REST do nível 3, então todos
+os clientes deste relatório estavam ligados ao **mesmo** `PATCH`, no mesmo
+processo, sobre o mesmo repositório.
+
+O resto desta seção são as ressalvas. Como nas duas primeiras medições, elas vêm
+depois da conclusão de propósito, e nenhuma delas é opcional.
+
+**A unidade é o ciclo de polling, não o milissegundo, e isso não é detalhe de
+implementação.** Nenhum campo do `results.json` vem de relógio — um que viesse
+faria o `git diff --exit-code` do CI falhar a cada execução e mataria o guarda.
+"Atraso zero" do push também não é afirmação sobre tempo: quer dizer que a
+descoberta não foi agendada pelo cliente, porque o evento sai de dentro do
+próprio `PATCH`. **Quanto isso custa em milissegundos esta medição não responde,
+e não finge responder** — é o que o benchmark de latência em k6 existe para
+fazer.
+
+**A maior das ressalvas é a descontinuidade, e ela só aparece porque a varredura
+inteira foi publicada em vez de um ponto.** O intervalo é o parâmetro livre, e
+quem o escolhe escolhe o resultado:
+
+| Intervalo | Requisições | Sem novidade | Bytes | Atraso por transição | Não enxergadas |
+|---|---|---|---|---|---|
+| **1** | **24** | 83,33% | 8.450 | 1, 1, 1 | 0 |
+| 2 | 12 | 66,67% | 4.225 | 1, 1, 1 | 0 |
+| 3 | 8 | 50,00% | 2.880 | 2, 1, 3 | 0 |
+| 4 | 6 | 33,33% | 2.160 | 3, 3, 3 | 0 |
+| 6 | 4 | 25,00% | 1.439 | —, 1, 3 | **1** |
+| 8 | 3 | 0% | 1.127 | —, 3, 7 | **1** |
+| 12 | 2 | 0% | 719 | —, —, 3 | **2** |
+| **push** | **3 mensagens** | 0% | **345** | **0, 0, 0** | **0** |
+
+O espaço entre transições é de **4 ciclos**. Até o intervalo 4 nada se perde:
+perguntar menos custa menos e descobre mais tarde, que é o trade-off que todo
+mundo espera. Do 6 em diante o trade-off muda de natureza — o cliente **nunca
+vê** o estado intermediário, porque o seguinte já o substituiu antes da próxima
+pergunta. No intervalo 12 ele enxerga **um** dos três estados por que o exame
+passou. O push não aparece na varredura porque **ele não tem intervalo**: a
+linha dele é a mesma em todas.
+
+**Daí a diferença que a contagem de bytes não mostra: polling entrega estado,
+push entrega transições.** Um cliente que precise saber que o exame *passou
+por* `collected` — uma auditoria, uma régua de SLA, uma fila de trabalho — não
+consegue isso de polling a intervalo nenhum, por mais barato que seja. Não é
+questão de perguntar mais vezes: é que a pergunta devolve onde o recurso
+**está**, nunca por onde ele **andou**.
+
+**E o desperdício anda ao contrário da descoberta.** No intervalo 1, **20 das 24
+perguntas** não trouxeram novidade nenhuma — **83,33%**, o número que torna o
+polling indefensável à primeira vista. No intervalo 12 o desperdício é **0%**: o
+cliente fica eficiente, cada pergunta traz novidade, e ele perde **dois terços**
+das transições. Publicar só a taxa de desperdício seria publicar a metade
+favorável do achado, e um teste fixa a monotonia das duas colunas em sentidos
+opostos. (A primeira pergunta de cada cliente é **linha de base**: não revela
+mudança nenhuma, mas também não é desperdício — é como ele descobre onde o exame
+está —, e fica contada à parte para não inflar a taxa em uma unidade.)
+
+**O atraso de 1 ciclo é piso, não acaso.** O modelo põe a mudança logo *depois*
+da pergunta daquele ciclo, e essa é a sua única suposição. Em vez de argumentar
+sobre ela, ela foi medida: o mesmo intervalo 4 em quatro alinhamentos dá atraso
+de **1, 2, 3 ou 4** ciclos conforme a fase, com média **2,5** — isto é,
+`(intervalo + 1) / 2`. Dentro dessa varredura, que roda no intervalo **4**, o deslocamento 0 dá **3** ciclos e o deslocamento 2 daria 1 — nada disso vale para a manchete, que usa o intervalo 1: a
+escolha de fase não foi feita a favor da conclusão. **E no intervalo 1 não
+existe liberdade de fase** — todo ciclo é ciclo de pergunta, o atraso é sempre
+exatamente 1, e nenhum alinhamento o zera.
+
+**Quase metade dos 8.450 bytes do polling não é polling, é HATEOAS.** A 3030
+serve a superfície do nível 3, então cada corpo carrega `_links`. Projetando as
+mesmas 24 respostas sem eles, o polling cairia para **4.424 bytes** — **4.026**
+são HATEOAS, que já tem medição própria em `benchmark/payload/`. **Mesmo
+descontando tudo**, a razão fica em **0,078**: **12,8×** menos bytes para o
+push, contra os 24,5× do número bruto. Do outro lado, os 345 bytes do push
+**incluem** o `subscribe` (20) e o `subscribed` (21) — a conexão não entra de
+graça na comparação.
+
+**Os bytes são só corpo nos dois lados**, sem cabeçalho HTTP e sem frame de
+WebSocket, como nas duas medições anteriores. **Esse recorte corre contra o
+push**, e está quantificado: o polling paga **24** pares de cabeçalhos e o push
+paga **1**, no upgrade. Contá-los aumentaria a margem do push; a comparação sem
+eles é a conservadora.
+
+**Com 10 clientes as duas contas multiplicam por 10 — o push não é mágico
+aqui.** São **240** requisições e **84.500** bytes contra **30** mensagens e
+**3.450** bytes, e as razões não se mexem. **O que não multiplica é a leitura da
+origem:** o polling lê o repositório uma vez por pergunta e por cliente
+(**240**), e o push lê uma vez por transição, dentro do próprio `PATCH`
+(**3**). Com uma condição que o plano não previu: isso vale para inscritos **sem
+filtro**. O gateway resolve `patientId` lendo o exame, então 10 inscritos
+filtrados custam **30** leituras de entrega — 1 por evento por cliente — contra
+**0** sem filtro, medido por recorte controlado que varia só o filtro. Continua
+muito abaixo das 240 do polling, mas a afirmação precisa carregar a condição.
+
+**E a ressalva obrigatória, a que falta em quase todo material sobre o tema: o
+custo que o push cobra não aparece em nenhum destes números.** Ele ganha esta
+dimensão com folga porque **move o custo para outro lugar** — e o polling não
+tem nenhum dos problemas abaixo, que é por que ele continua existindo:
+
+| O que o push cobra | Fixado por teste? |
+|---|---|
+| **Conexão com estado**: o servidor passa a ter memória por cliente, uma inscrição por conexão, criada no `subscribe` e cancelada no `disconnect` | **Sim** — o spec do gateway conecta e desconecta **5** vezes e assere que a contagem de listeners volta ao que era |
+| **O evento perdido no intervalo**: um emitido antes de o cliente conectar não chega, e nada no servidor guarda o que ele perdeu. Quem reconecta descobre a perda pelo salto na `sequence` — descobre **que** perdeu, não **o que** | **Sim** — e o teste assere o salto |
+| **O cliente offline simplesmente não recebe.** Não há fila, não há retentativa, não há entrega garantida | Implícito nos dois primeiros; sem teste próprio |
+| **Backpressure com um cliente lento**: o gateway chama `send()` sem olhar `bufferedAmount`, e um consumidor que não drena enche o buffer do servidor | **NÃO. Nada neste repositório exercita isso** |
+
+**O backpressure é a única linha que nenhum teste toca, e dizê-lo é o ponto.**
+O cliente offline também não tem teste próprio, mas ele é consequência direta
+das duas primeiras linhas — quem não está conectado não tem inscrição, e não há
+nada guardado para lhe entregar depois. O backpressure não é consequência de
+nada: é ausência. O artefato publica a lista de custos não-fixados num campo
+próprio (`connectionCost.notPinned`), e um teste assere que ela tem
+**exatamente um** item e que esse item é este. Implicar cobertura que não existe
+seria o defeito que esta ressalva existe para não ter.
+
+**O polling paga em largura de banda e em atraso, que são caros e visíveis. O
+push paga em estado, reconexão e entrega, que são baratos até não serem.**
+
+Reproduzir: `yarn benchmark:notification` — o CI roda este comando e falha se o
+`results.json` versionado ficar desatualizado, como já faz com os das duas
+primeiras medições. Método, o modelo de tempo e sua única suposição, a varredura
+de fase, a barreira que impede o benchmark de pendurar em vez de falhar, e cada
+ressalva acima uma a uma, em
+[`benchmark/notification/README.md`](benchmark/notification/README.md).
+
 ## A decisão registrada
 
 O veredito **ficará** em `docs/adr-001-escolha-de-estilo-de-api.md` (ainda não escrito — ver o roadmap), no formato ADR: contexto, opções consideradas, escolha, e **o que foi abandonado ao escolher**. Esta última parte é a que normalmente falta — e é a única que prova que houve trade-off e não preferência. Ele vem depois do benchmark de latência, porque metade do argumento depende daqueles números.
@@ -298,10 +455,11 @@ Este lab é a **fundação de evidência** do [`hospital-integration`](../hospit
 - [x] `02-grpc` — contrato `.proto` e servidor, com a primeira medição (payload) versionada
 - [x] `03-graphql` — schema SDL, resolvers e DataLoader, servindo na 3020
 - [x] `benchmark/roundtrips` — a segunda medição: idas e voltas do cenário C e o N+1, versionada
-- [ ] `04-websocket` — canal de eventos
+- [x] `04-websocket` — canal de eventos: gateway em `/events` na 3030, sobre o emissor de `shared/events`
+- [x] `benchmark/notification` — a terceira medição: polling contra push, e o que o push cobra em troca, versionada
 - [ ] `benchmark/` — os 4 cenários em k6, com resultados versionados
 - [ ] `docs/adr-001` — decisão final
-- [x] `docker-compose.yml` — subir tudo com um comando, seis serviços (quatro REST + gRPC + GraphQL)
+- [x] `docker-compose.yml` — subir tudo com um comando, sete serviços (quatro REST + gRPC + GraphQL + WebSocket)
 
 ## Explicitamente fora de escopo
 
@@ -321,8 +479,8 @@ yarn install
 docker compose up --build
 ```
 
-Sobem **seis** serviços simultaneamente — os quatro níveis de maturidade
-REST, o gRPC e o GraphQL:
+Sobem **sete** serviços simultaneamente — os quatro níveis de maturidade
+REST, o gRPC, o GraphQL e o WebSocket:
 
 | Serviço | Porta | Característica |
 |---|---|---|
@@ -332,6 +490,7 @@ REST, o gRPC e o GraphQL:
 | REST nível 3 | 3003 | HATEOAS: cada exame expõe `_links` com as transições de estado disponíveis — e todo link anunciado resolve |
 | gRPC | 3010 | Contrato Protocol Buffers (`02-grpc/exams.proto`); três métodos — `GetExam`, `ListExams`, `RequestExam` |
 | GraphQL | 3020 | Contrato SDL (`03-graphql/schema.graphql`); endpoint único `POST /graphql`, e a forma da resposta é do cliente |
+| WebSocket **+ REST nível 3** | 3030 | Upgrade em `/events`: o servidor empurra `exam.status_changed`, o cliente não pergunta. **A porta não é só WebSocket** — ela serve também `/exams` e `/patients` do nível 3, porque quem publica o evento e quem o empurra precisam do mesmo processo (ver `04-websocket/app.module.ts`). O `PATCH` que produz o evento é o **desta** porta; o da 3003 muda o estado de outro processo |
 
 Para subir um nível só, sem Docker:
 
@@ -455,4 +614,117 @@ HTTP deixa de ser o canal de erro — um erro de regra de negócio volta com
 REST e o `INVALID_ARGUMENT` do gRPC está em
 [`docs/dominio.md`](docs/dominio.md), na seção "O contrato GraphQL".
 
-Testes: `yarn test` (154 testes)
+O WebSocket sobe junto na 3030, e é o único dos quatro que **não responde a
+perguntas**. Não existe `curl` que sirva: o cliente abre a conexão, manda uma
+mensagem de inscrição e depois fica calado — quem fala é o servidor. São dois
+terminais de propósito, porque essa é a forma do estilo.
+
+Primeiro terminal, o assinante (`ws` já é dependência do repositório, então o
+`node -e` roda sem hook de TypeScript):
+
+```bash
+yarn start:websocket   # ws://localhost:3030/events, sem Docker
+
+node -e "
+  const { WebSocket } = require('ws')
+  const socket = new WebSocket('ws://localhost:3030/events')
+  socket.on('open', () => socket.send(JSON.stringify({ type: 'subscribe' })))
+  socket.on('message', (data) => console.log(data.toString()))
+"
+```
+
+Ele imprime a confirmação e **para**:
+
+```
+{"type":"subscribed"}
+```
+
+Segundo terminal, quem muda o estado — e repare que é o `PATCH` do **nível 3**,
+na 3030, não na 3003: a mesma porta serve as duas superfícies porque quem
+publica o evento e quem o empurra precisam do mesmo processo.
+
+```bash
+curl -X PATCH http://localhost:3030/exams/EXM-00001/status \
+  -H 'Content-Type: application/json' -d '{"status":"collected"}'    # 200
+
+curl -X PATCH http://localhost:3030/exams/EXM-00001/status \
+  -H 'Content-Type: application/json' -d '{"status":"completed"}'    # 400 - ilegal a partir de `collected`
+
+curl -X PATCH http://localhost:3030/exams/EXM-00001/status \
+  -H 'Content-Type: application/json' -d '{"status":"in_analysis"}'  # 200
+
+curl -X PATCH http://localhost:3030/exams/EXM-00002/status \
+  -H 'Content-Type: application/json' -d '{"status":"in_analysis"}'  # 200 - outro paciente
+```
+
+O que o primeiro terminal imprimiu, sem ter perguntado nada:
+
+```
+{"type":"subscribed"}
+{"type":"exam.status_changed","examId":"EXM-00001","from":"requested","to":"collected","sequence":1}
+{"type":"exam.status_changed","examId":"EXM-00001","from":"collected","to":"in_analysis","sequence":2}
+{"type":"exam.status_changed","examId":"EXM-00002","from":"collected","to":"in_analysis","sequence":3}
+```
+
+**Quatro `PATCH`, três eventos.** O `400` não emitiu nada, e a `sequence` é o
+que prova: ela vai de 1 a 2 sem buraco. A emissão acontece **depois** de a
+transição ser aceita, nunca antes — um evento anunciando uma mudança que o
+servidor recusou seria pior que evento nenhum.
+
+Repare também no que **não** está ali: nenhum timestamp. O evento carrega
+`sequence`, e o motivo está em [`docs/dominio.md`](docs/dominio.md), na seção
+"O canal de eventos".
+
+A inscrição aceita um filtro por paciente. Um terceiro terminal, conectado
+desde antes do primeiro `PATCH`:
+
+```bash
+node -e "
+  const { WebSocket } = require('ws')
+  const socket = new WebSocket('ws://localhost:3030/events')
+  socket.on('open', () => socket.send(JSON.stringify({ type: 'subscribe', patientId: 'PAT-0002' })))
+  socket.on('message', (data) => console.log(data.toString()))
+"
+```
+
+Ele viu a mesma execução e recebeu **um** evento dos três:
+
+```
+{"type":"subscribed","patientId":"PAT-0002"}
+{"type":"exam.status_changed","examId":"EXM-00002","from":"collected","to":"in_analysis","sequence":3}
+```
+
+Duas coisas nessa saída. A confirmação **ecoa o filtro em vigor** — sem o eco,
+um `patientId` escrito errado seria indistinguível de um filtro aplicado, e o
+cliente veria menos eventos sem saber por quê. E a `sequence` chega em **3**,
+não em 1: ela é global e monotônica, então ela diz a um cliente **que** ele não
+viu alguma coisa, nunca **o que**. É a mesma propriedade que um cliente usa
+depois de reconectar — e é metade da ressalva que o "Terceiro número" carrega.
+
+Mensagem malformada é **recusada; a conexão, não**. Três mensagens numa única
+conexão — duas inválidas e um `subscribe` válido em seguida:
+
+```bash
+node -e "
+  const { WebSocket } = require('ws')
+  const socket = new WebSocket('ws://localhost:3030/events')
+  socket.on('open', () => {
+    socket.send('nao sou json')
+    socket.send(JSON.stringify({ type: 'subscribe', patientId: 42 }))
+    socket.send(JSON.stringify({ type: 'subscribe' }))
+  })
+  socket.on('message', (data) => console.log(data.toString()))
+"
+```
+
+```
+{"type":"error","reason":"message is not valid JSON"}
+{"type":"error","reason":"patientId must be a non-empty string, got: number"}
+{"type":"subscribed"}
+```
+
+Fechar o socket no primeiro erro transformaria um erro de digitação de um
+cliente em perda de eventos. E recusar **em silêncio** seria pior ainda: do
+lado do cliente, uma mensagem ignorada é indistinguível de uma conexão morta.
+
+Testes: `yarn test` (210 testes)

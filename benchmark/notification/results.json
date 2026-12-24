@@ -1,0 +1,369 @@
+{
+  "scenario": {
+    "note": "Uma execucao, um exame, uma sequencia de transicoes. Todo cliente deste relatorio — de polling e de push — estava conectado a ELA: a porta 3030 serve o gateway e a superficie REST do nivel 3, entao nao existem duas execucoes para divergirem. A sequencia e derivada de TRANSITIONS (01-rest/nivel-3/hateoas.ts) a partir do status que o servidor respondeu, nao de uma copia escrita aqui.",
+    "examId": "EXM-00001",
+    "patientId": "PAT-0001",
+    "initialStatus": "requested",
+    "finalStatus": "completed",
+    "cycles": 24,
+    "firstTransitionCycle": 1,
+    "cyclesBetweenTransitions": 4,
+    "transitions": [
+      {
+        "index": 1,
+        "cycle": 1,
+        "from": "requested",
+        "to": "collected"
+      },
+      {
+        "index": 2,
+        "cycle": 5,
+        "from": "collected",
+        "to": "in_analysis"
+      },
+      {
+        "index": 3,
+        "cycle": 9,
+        "from": "in_analysis",
+        "to": "completed"
+      }
+    ]
+  },
+  "sameTransitionsGuard": {
+    "note": "As guardas lancam em vez de publicar. O push e comparado por IGUALDADE (inclusive a sequence, que distingue \"recebeu os tres eventos\" de \"recebeu tres eventos\"); o polling e comparado por SUBSEQUENCIA, porque um cliente lento nao ve os estados intermediarios — e isso e um achado, nao uma concessao.",
+    "derivedFromTransitionsTable": [
+      "requested->collected",
+      "collected->in_analysis",
+      "in_analysis->completed"
+    ],
+    "appliedByPatch": [
+      "requested->collected",
+      "collected->in_analysis",
+      "in_analysis->completed"
+    ],
+    "observedByPush": [
+      "requested->collected#1",
+      "collected->in_analysis#2",
+      "in_analysis->completed#3"
+    ],
+    "observedByPolling": [
+      "requested",
+      "collected",
+      "in_analysis",
+      "completed"
+    ],
+    "pushMatches": true,
+    "pollingIsASubsequence": true
+  },
+  "headline": {
+    "note": "Intervalo 1: o polling MAIS RAPIDO que este modelo permite, escolhido de proposito como o caso mais favoravel ao polling. Qualquer intervalo maior melhora a comparacao para o push.",
+    "pollIntervalCycles": 1,
+    "clients": 1,
+    "polling": {
+      "requests": 24,
+      "baselineRequests": 1,
+      "requestsThatRevealedAChange": 3,
+      "requestsWithNothingNew": 20,
+      "wastedRequestShare": 0.8333,
+      "bytes": 8450,
+      "observedStatuses": [
+        "requested",
+        "collected",
+        "in_analysis",
+        "completed"
+      ],
+      "delayCycles": [
+        1,
+        1,
+        1
+      ],
+      "transitionsObserved": 3,
+      "transitionsMissed": 0
+    },
+    "push": {
+      "connections": 1,
+      "messages": 3,
+      "eventBytes": 304,
+      "subscribeBytes": 20,
+      "subscribedBytes": 21,
+      "totalBytes": 345,
+      "delayCycles": [
+        0,
+        0,
+        0
+      ],
+      "transitionsObserved": 3,
+      "transitionsMissed": 0
+    },
+    "requestRatio": 0.125,
+    "byteRatio": 0.0408
+  },
+  "intervalSweep": {
+    "note": "O intervalo de polling e um parametro livre e e ele que fixa o resultado. Por isso a varredura inteira e publicada. Perguntar menos custa menos e descobre mais tarde — e, a partir do ponto em que o intervalo alcanca o espaco entre transicoes, deixa de descobrir: transitionsMissed conta os estados por que o exame passou sem que este cliente jamais os enxergasse.",
+    "rows": [
+      {
+        "pollIntervalCycles": 1,
+        "requests": 24,
+        "requestsThatRevealedAChange": 3,
+        "requestsWithNothingNew": 20,
+        "wastedRequestShare": 0.8333,
+        "bytes": 8450,
+        "delayCycles": [
+          1,
+          1,
+          1
+        ],
+        "transitionsObserved": 3,
+        "transitionsMissed": 0
+      },
+      {
+        "pollIntervalCycles": 2,
+        "requests": 12,
+        "requestsThatRevealedAChange": 3,
+        "requestsWithNothingNew": 8,
+        "wastedRequestShare": 0.6667,
+        "bytes": 4225,
+        "delayCycles": [
+          1,
+          1,
+          1
+        ],
+        "transitionsObserved": 3,
+        "transitionsMissed": 0
+      },
+      {
+        "pollIntervalCycles": 3,
+        "requests": 8,
+        "requestsThatRevealedAChange": 3,
+        "requestsWithNothingNew": 4,
+        "wastedRequestShare": 0.5,
+        "bytes": 2880,
+        "delayCycles": [
+          2,
+          1,
+          3
+        ],
+        "transitionsObserved": 3,
+        "transitionsMissed": 0
+      },
+      {
+        "pollIntervalCycles": 4,
+        "requests": 6,
+        "requestsThatRevealedAChange": 3,
+        "requestsWithNothingNew": 2,
+        "wastedRequestShare": 0.3333,
+        "bytes": 2160,
+        "delayCycles": [
+          3,
+          3,
+          3
+        ],
+        "transitionsObserved": 3,
+        "transitionsMissed": 0
+      },
+      {
+        "pollIntervalCycles": 6,
+        "requests": 4,
+        "requestsThatRevealedAChange": 2,
+        "requestsWithNothingNew": 1,
+        "wastedRequestShare": 0.25,
+        "bytes": 1439,
+        "delayCycles": [
+          null,
+          1,
+          3
+        ],
+        "transitionsObserved": 2,
+        "transitionsMissed": 1
+      },
+      {
+        "pollIntervalCycles": 8,
+        "requests": 3,
+        "requestsThatRevealedAChange": 2,
+        "requestsWithNothingNew": 0,
+        "wastedRequestShare": 0,
+        "bytes": 1127,
+        "delayCycles": [
+          null,
+          3,
+          7
+        ],
+        "transitionsObserved": 2,
+        "transitionsMissed": 1
+      },
+      {
+        "pollIntervalCycles": 12,
+        "requests": 2,
+        "requestsThatRevealedAChange": 1,
+        "requestsWithNothingNew": 0,
+        "wastedRequestShare": 0,
+        "bytes": 719,
+        "delayCycles": [
+          null,
+          null,
+          3
+        ],
+        "transitionsObserved": 1,
+        "transitionsMissed": 2
+      }
+    ],
+    "push": {
+      "messages": 3,
+      "bytes": 345,
+      "delayCycles": [
+        0,
+        0,
+        0
+      ],
+      "transitionsMissed": 0
+    }
+  },
+  "phaseSweep": {
+    "note": "O mesmo intervalo, quatro deslocamentos. Mede o custo da unica suposicao do modelo (a mudanca cai logo depois da pergunta daquele ciclo) em vez de argumentar sobre ela: o atraso vai de 1 a intervalo ciclos conforme o alinhamento, e a media e (intervalo + 1) / 2. O deslocamento 0, que a manchete usa, cai no meio da faixa — nao no melhor caso.",
+    "pollIntervalCycles": 4,
+    "rows": [
+      {
+        "offsetCycles": 0,
+        "requests": 6,
+        "delayCycles": [
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "offsetCycles": 1,
+        "requests": 7,
+        "delayCycles": [
+          4,
+          4,
+          4
+        ]
+      },
+      {
+        "offsetCycles": 2,
+        "requests": 7,
+        "delayCycles": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "offsetCycles": 3,
+        "requests": 7,
+        "delayCycles": [
+          2,
+          2,
+          2
+        ]
+      }
+    ],
+    "minDelayCycles": 1,
+    "maxDelayCycles": 4,
+    "meanDelayCycles": 2.5
+  },
+  "clientSweep": {
+    "note": "Mesma execucao, somada sobre subconjuntos dos clientes — cada um deles enfrentou literalmente as mesmas tres transicoes. Mensagens e bytes crescem linearmente nos DOIS lados; o que nao cresce junto e a leitura da origem, e e por isso que repositoryReads fica num bloco proprio.",
+    "rows": [
+      {
+        "clients": 1,
+        "pollingRequests": 24,
+        "pollingBytes": 8450,
+        "pollingRepositoryReads": 24,
+        "pushMessages": 3,
+        "pushBytes": 345,
+        "pushRepositoryReads": 0,
+        "requestRatio": 0.125,
+        "byteRatio": 0.0408
+      },
+      {
+        "clients": 5,
+        "pollingRequests": 120,
+        "pollingBytes": 42250,
+        "pollingRepositoryReads": 120,
+        "pushMessages": 15,
+        "pushBytes": 1725,
+        "pushRepositoryReads": 0,
+        "requestRatio": 0.125,
+        "byteRatio": 0.0408
+      },
+      {
+        "clients": 10,
+        "pollingRequests": 240,
+        "pollingBytes": 84500,
+        "pollingRepositoryReads": 240,
+        "pushMessages": 30,
+        "pushBytes": 3450,
+        "pushRepositoryReads": 0,
+        "requestRatio": 0.125,
+        "byteRatio": 0.0408
+      }
+    ]
+  },
+  "repositoryReads": {
+    "note": "So leituras (get/list), como no benchmark de idas e voltas. O polling le a origem uma vez por pergunta e por cliente. transitionReads vem de uma execucao SEM CLIENTE NENHUM, entao ele e medido e nao derivado — a versao anterior o calculava por uma subtracao que se cancelava e publicava transitions.length como se fosse medida. pushDeliveryReadsUnfiltered e a diferenca entre duas medidas, e da zero: o push nao cobra leitura por entrega enquanto os inscritos nao filtram. Com filtro cobra: ver filterCost.",
+    "pollingReadsPerRequest": 1,
+    "transitionReads": 3,
+    "transitionReadsPerTransition": 1,
+    "pushDeliveryReadsUnfiltered": 0,
+    "filterCost": {
+      "note": "Recorte controlado: duas execucoes identicas, mesmas transicoes, mesmo numero de clientes, sem nenhum cliente de polling. A UNICA diferenca e se os inscritos mandaram patientId. O gateway resolve o filtro lendo o exame no repositorio (events.gateway.ts, matches()), entao o filtro custa uma leitura por evento POR CLIENTE — a afirmacao \"o push le a origem uma vez\" vale para inscritos sem filtro, e nao em geral.",
+      "clients": 10,
+      "events": 3,
+      "filteredDeliveryReads": 30,
+      "unfilteredDeliveryReads": 0,
+      "readsPerEventPerFilteredClient": 1
+    }
+  },
+  "bytes": {
+    "note": "So o corpo, nos dois lados: sem cabecalho HTTP e sem frame de WebSocket, como nas duas medicoes anteriores. O vies dessa escolha corre CONTRA o push e esta quantificado em connectionCost — o polling paga um par de cabecalhos por pergunta e o push paga um so, no upgrade. O corpo do polling e o do nivel 3, com _links; a coluna sem links mostra quanto do numero e HATEOAS e nao polling.",
+    "pollBodyBytesByStatus": {
+      "requested": 407,
+      "collected": 409,
+      "in_analysis": 408,
+      "completed": 312
+    },
+    "pollBodyBytesByStatusWithoutLinks": {
+      "requested": 184,
+      "collected": 184,
+      "in_analysis": 186,
+      "completed": 184
+    },
+    "headlinePollBytes": 8450,
+    "headlinePollBytesWithoutLinks": 4424,
+    "hateoasOverheadBytes": 4026,
+    "headlineByteRatioWithoutLinks": 0.078,
+    "eventBytesByTransition": [
+      100,
+      102,
+      102
+    ],
+    "subscribeBytes": 20,
+    "subscribedBytes": 21,
+    "measurementApparatus": {
+      "note": "A barreira e uma mensagem que o protocolo RECUSA, mandada depois de cada transicao. Ela existe porque esperar so pelo evento penduraria o benchmark em vez de falhar se o gateway deixasse de empurrar — verificado com uma mutacao que descarta um evento no gateway. A ordem das mensagens numa conexao WebSocket e garantida, entao a resposta da barreira chegando primeiro prova que o evento nao foi entregue. Estes bytes NAO entram em nenhuma conta publicada do push.",
+      "barriersPerClient": 3,
+      "barrierBytesSentPerClient": 54,
+      "barrierBytesReceivedPerClient": 171
+    }
+  },
+  "connectionCost": {
+    "note": "O que o push cobra e NENHUM numero acima mostra. As duas primeiras linhas de pinnedByTest estao fixadas por teste em 04-websocket/events.gateway.spec.ts; a terceira nao esta, e dizer isso e o ponto.",
+    "pollingHttpExchanges": 24,
+    "pushHttpExchanges": 1,
+    "transitionRequests": 3,
+    "pinnedByTest": [
+      "an event emitted before the client connected is never delivered (no replay, no buffer)",
+      "subscription state is per connection and is cancelled on disconnect (the server now has per-client memory)"
+    ],
+    "notPinned": [
+      "backpressure with a slow consumer: the gateway calls send() without reading bufferedAmount, and nothing in this repository exercises it"
+    ]
+  },
+  "environment": {
+    "node": "v24",
+    "ws": "8.23.4",
+    "nestjsWebsockets": "12.7.6"
+  }
+}

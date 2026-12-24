@@ -50,3 +50,19 @@ jobs:
       # código não produz mais — e o README raiz cita esses números.
       - run: yarn benchmark:roundtrips
       - run: git diff --exit-code benchmark/roundtrips/results.json
+
+      # O terceiro guarda, e o que mais depende dele. As duas medições acima
+      # comparam respostas; esta compara um cliente que pergunta com um
+      # servidor que empurra, e os dois lados rodam contra o MESMO processo na
+      # 3030 — então mexer no gateway, no emissor de `shared/events` ou no
+      # `PATCH` do nível 3 muda o número publicado. Sem este par de passos,
+      # "o push elimina o atraso" volta a ser uma frase que ninguém revalida.
+      #
+      # O `git diff` só funciona como guarda porque não há relógio na medição:
+      # a unidade é o ciclo de polling, não o milissegundo (ver "O problema do
+      # tempo" no plano). Um `Date.now()` que entrasse em
+      # `benchmark/notification/` faria este passo falhar a CADA execução, e
+      # um guarda que falha sempre é removido por incômodo — que é como
+      # guardas morrem.
+      - run: yarn benchmark:notification
+      - run: git diff --exit-code benchmark/notification/results.json

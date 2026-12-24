@@ -771,6 +771,20 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@nestjs/platform-ws@npm:^12.7.6":
+  version: 12.7.6
+  resolution: "@nestjs/platform-ws@npm:12.7.6"
+  dependencies:
+    tslib: "npm:2.9.1"
+    ws: "npm:8.23.4"
+  peerDependencies:
+    "@nestjs/common": ^12.0.0
+    "@nestjs/websockets": ^12.0.0
+    rxjs: ^7.1.0
+  checksum: 10c0/cf7922f86eb162a7c867863b30de81fad88866a90095b106d50b961b03360f08307ed2c0c993d031e8567ea520a89c41354bbffe4fe9eff41a3dbc7f238ba6f2
+  languageName: node
+  linkType: hard
+
 "@nestjs/testing@npm:^12.7.3":
   version: 12.7.3
   resolution: "@nestjs/testing@npm:12.7.3"
@@ -787,6 +801,26 @@ __metadata:
     "@nestjs/platform-express":
       optional: true
   checksum: 10c0/9dfd43f6d293e6cd3e63bc4421a147ca2ef6d43f064682e97f2439cee796e86126e6e63f9709aebde4421db4966f69bbedba19369636c98462b1a6062e73dce6
+  languageName: node
+  linkType: hard
+
+"@nestjs/websockets@npm:^12.7.6":
+  version: 12.7.6
+  resolution: "@nestjs/websockets@npm:12.7.6"
+  dependencies:
+    iterare: "npm:1.2.1"
+    object-hash: "npm:3.0.0"
+    tslib: "npm:2.9.1"
+  peerDependencies:
+    "@nestjs/common": ^12.0.0
+    "@nestjs/core": ^12.0.0
+    "@nestjs/platform-socket.io": ^12.0.0
+    reflect-metadata: ^0.1.12 || ^0.2.0
+    rxjs: ^7.1.0
+  peerDependenciesMeta:
+    "@nestjs/platform-socket.io":
+      optional: true
+  checksum: 10c0/6ef4da6389180209043aa125dfadca33dbe707d922335bb942ee168b9d41b27e483f0dd98a66e0c931c5e634f70c2b4b21531ddb0f7082ae8c3ad3485b34bbf1
   languageName: node
   linkType: hard
 
@@ -1345,6 +1379,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@types/ws@npm:^8.18.2":
+  version: 8.18.2
+  resolution: "@types/ws@npm:8.18.2"
+  dependencies:
+    "@types/node": "npm:*"
+  checksum: 10c0/8cf79499d26df06ffc27109fc86f1400371a5932082a4c1269be3f11e22b9e5a403a4ba2c1a3245d5fae420c270571aa833142a3d7fdce8f6cd24a45c52a98e4
+  languageName: node
+  linkType: hard
+
 "@typescript/typescript-aix-ppc64@npm:7.1.2":
   version: 7.1.2
   resolution: "@typescript/typescript-aix-ppc64@npm:7.1.2"
@@ -1584,10 +1627,13 @@ __metadata:
     "@nestjs/graphql": "npm:^14.2.2"
     "@nestjs/microservices": "npm:^12.7.4"
     "@nestjs/platform-express": "npm:^12.7.3"
+    "@nestjs/platform-ws": "npm:^12.7.6"
     "@nestjs/testing": "npm:^12.7.3"
+    "@nestjs/websockets": "npm:^12.7.6"
     "@swc/core": "npm:^1.16.32"
     "@types/node": "npm:^24"
     "@types/supertest": "npm:^7.2.1"
+    "@types/ws": "npm:^8.18.2"
     dataloader: "npm:^2.2.3"
     graphql: "npm:^16.11.0"
     reflect-metadata: "npm:^0.2.2"
@@ -1598,6 +1644,7 @@ __metadata:
     unplugin-swc: "npm:^2.0.0"
     vite: "npm:^7"
     vitest: "npm:^5.1.2"
+    ws: "npm:^8.23.4"
   languageName: unknown
   linkType: soft
 
@@ -2754,6 +2801,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"object-hash@npm:3.0.0":
+  version: 3.0.0
+  resolution: "object-hash@npm:3.0.0"
+  checksum: 10c0/a06844537107b960c1c8b96cd2ac8592a265186bfa0f6ccafe0d34eabdb526f6fa81da1f37c43df7ed13b12a4ae3457a16071603bcd39d8beddb5f08c37b0f47
+  languageName: node
+  linkType: hard
+
 "object-inspect@npm:^1.13.3, object-inspect@npm:^1.13.4":
   version: 1.14.0
   resolution: "object-inspect@npm:1.14.0"
@@ -3836,6 +3890,21 @@ __metadata:
     utf-8-validate:
       optional: true
   checksum: 10c0/1de9b70701c03cdb1b22abd17a1488dc6d22b4dc36a8c32b173d955356ea3634e78aea8ec734a78201dbb34f5a402d9603df32ef267bd477228cd54ae158e2f8
+  languageName: node
+  linkType: hard
+
+"ws@npm:8.23.4, ws@npm:^8.23.4":
+  version: 8.23.4
+  resolution: "ws@npm:8.23.4"
+  peerDependencies:
+    bufferutil: ^4.0.1
+    utf-8-validate: ">=5.0.2"
+  peerDependenciesMeta:
+    bufferutil:
+      optional: true
+    utf-8-validate:
+      optional: true
+  checksum: 10c0/81233c045521475503b5d7a36d60103bdafbdbb9640ef2c6413e1f11002cc0c88271ddfe0a0df1370e4d8d2021cffeaf25bab16c01eb4b7946f1b1ab0f31b836
   languageName: node
   linkType: hard
 

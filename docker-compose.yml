@@ -1,5 +1,5 @@
 services:
-  # Só este serviço declara `build:`. Os outros cinco apontam para a mesma
+  # Só este serviço declara `build:`. Os outros seis apontam para a mesma
   # `image:` sem `build:` próprio — assim o Compose builda uma única vez.
   #
   # A alternativa óbvia (os cinco com `build: .` + a mesma `image:`) foi
@@ -12,12 +12,13 @@ services:
   # padrão). A falha não é exclusiva do modo bake — `COMPOSE_BAKE=false` foi
   # cogitado como correção mais simples e descartado por ser, na prática,
   # pior (3/3 falhas), então não foi adotado nem como alternativa condicional.
-  # O quinto serviço (gRPC) e o sexto (GraphQL) só foram acrescentados depois
-  # dessa decisão, mas seguem a mesma topologia — a disputa de tag nunca foi
-  # reavaliada sob concorrência de cinco ou seis builds, e não precisa ser:
-  # com um dono só do `build:`, não existe concorrência para reavaliar.
+  # O quinto serviço (gRPC), o sexto (GraphQL) e o sétimo (WebSocket) só foram
+  # acrescentados depois dessa decisão, mas seguem a mesma topologia — a
+  # disputa de tag nunca foi reavaliada sob concorrência de cinco, seis ou
+  # sete builds, e não precisa ser: com um dono só do `build:`, não existe
+  # concorrência para reavaliar.
   #
-  # Custo desta solução: os cinco serviços abaixo dependem de `rest-nivel-0`
+  # Custo desta solução: os seis serviços abaixo dependem de `rest-nivel-0`
   # via `depends_on`. Duas consequências a ter em mente:
   #   1. `docker compose up rest-nivel-2` sozinho também sobe o `rest-nivel-0`
   #      e ocupa a porta 3000, mesmo que ninguém tenha pedido esse serviço.
@@ -69,5 +70,25 @@ services:
     image: api-styles-lab:local
     command: yarn start:graphql
     ports: ["3020:3020"]
+    depends_on:
+      - rest-nivel-0
+
+  # A 3030 NÃO é só WebSocket, e a linha de porta sozinha esconde isso: o
+  # mesmo processo serve o upgrade em `/events` E a superfície REST do nível 3
+  # (`/exams`, `/patients`), porque quem publica o evento e quem o empurra
+  # precisam do MESMO `ExamEventEmitter` — ele é singleton por módulo, como os
+  # repositórios. Ver o cabeçalho de `04-websocket/app.module.ts`: em
+  # processos separados o gateway assinaria um emissor em que ninguém publica,
+  # e a falha seria silenciosa (o cliente conecta, recebe `subscribed`, e
+  # nunca recebe evento nenhum).
+  #
+  # Consequência direta: o `PATCH /exams/:id/status` desta porta é o que faz o
+  # evento sair aqui. O da 3003 muda o estado do OUTRO processo e não produz
+  # evento nenhum nesta conexão — os dois serviços têm instâncias próprias do
+  # repositório, com o mesmo seed determinístico e nenhum estado atravessando.
+  websocket:
+    image: api-styles-lab:local
+    command: yarn start:websocket
+    ports: ["3030:3030"]
     depends_on:
       - rest-nivel-0

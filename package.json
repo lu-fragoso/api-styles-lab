@@ -13,8 +13,10 @@
     "start:rest:3": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 01-rest/nivel-3/main.ts",
     "start:grpc": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 02-grpc/main.ts",
     "start:graphql": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 03-graphql/main.ts",
+    "start:websocket": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 04-websocket/main.ts",
     "benchmark:payload": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register benchmark/payload/run.ts",
-    "benchmark:roundtrips": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register benchmark/roundtrips/run.ts"
+    "benchmark:roundtrips": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register benchmark/roundtrips/run.ts",
+    "benchmark:notification": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register benchmark/notification/run.ts"
   },
   "dependencies": {
     "@apollo/server": "^5",
@@ -27,12 +29,16 @@
     "@nestjs/graphql": "^14.2.2",
     "@nestjs/microservices": "^12.7.4",
     "@nestjs/platform-express": "^12.7.3",
+    "@nestjs/platform-ws": "^12.7.6",
+    "@nestjs/websockets": "^12.7.6",
     "@swc/core": "^1.16.32",
+    "@types/ws": "^8.18.2",
     "dataloader": "^2.2.3",
     "graphql": "^16.11.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
-    "tsconfig-paths": "^4.2.0"
+    "tsconfig-paths": "^4.2.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@nestjs/testing": "^12.7.3",
