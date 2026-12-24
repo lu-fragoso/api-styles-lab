@@ -378,3 +378,165 @@ string vazia é o resolver, em TypeScript — exatamente como do outro lado. O
 sistema de tipos do GraphQL é forte sobre **forma**, como o do Protobuf;
 sobre **conteúdo válido**, nenhum dos dois é melhor que um JSON validado à
 mão.
+
+## O canal de eventos
+
+`shared/events/exam-events.ts` e `04-websocket/` trabalham sobre o mesmo
+domínio e o mesmo `ExamRepository` dos quatro níveis REST, do gRPC e do
+GraphQL. O que muda aqui não é só o transporte: é a **pergunta**. Os outros
+três respondem onde o exame *está*; este anuncia que ele se *moveu*, e é a
+única das quatro superfícies em que o cliente não pergunta nada.
+
+| Mensagem | Sentido | Forma |
+|---|---|---|
+| `subscribe` | Cliente → servidor | `{ type, patientId? }` — `patientId` ausente significa "todos os pacientes" |
+| `subscribed` | Servidor → cliente | `{ type, patientId? }` — confirmação, com o eco do filtro em vigor |
+| `exam.status_changed` | Servidor → cliente | `{ type, examId, from, to, sequence }` |
+| `error` | Servidor → cliente | `{ type, reason }` — recusa a mensagem, nunca a conexão |
+
+Quatro mensagens, contra as seis operações do nível 2, os três métodos do gRPC
+e as quatro entradas do GraphQL. A superfície é pequena porque a pergunta que
+ela responde é pequena.
+
+### O contrato do evento não tem relógio, e é esse o contrato
+
+O evento carrega `sequence` — um inteiro monotônico começando em 1 — e **nunca
+um timestamp**. São três motivos, em ordem crescente de consequência.
+
+O primeiro é que o timestamp responderia a uma pergunta que o assinante não
+fez. O que ele precisa saber é a **ordem**, e `sequence` dá ordem sem
+ambiguidade: dois eventos no mesmo milissegundo continuam distinguíveis, e
+nenhum relógio precisa estar sincronizado entre quem emite e quem lê.
+
+O segundo é que `sequence` é o que torna a **perda visível**. Um cliente que
+recebe o de número 3 sem ter visto o 2 sabe que ficou faltando alguma coisa.
+Um timestamp não diria isso: um intervalo sem evento é indistinguível de um
+intervalo em que nada mudou.
+
+O terceiro atravessa a fronteira do contrato e vai parar no CI. **É a
+`sequence` que mantém o artefato versionado livre do relógio.**
+`yarn benchmark:notification` regenera `benchmark/notification/results.json`, e
+o CI compara o resultado com `git diff --exit-code`. Um único campo vindo de
+`Date.now()` faria esse passo falhar a *cada* execução, e um guarda que falha
+sempre acaba removido por incômodo — que é como guardas morrem. Pela mesma
+razão a unidade da medição é o **ciclo de polling**, discreta, e não o
+milissegundo: quem quiser tempo multiplica pelo intervalo que escolher.
+
+Quem emite não escolhe o número. `emit()` recebe `ExamEventInput`, que é o
+evento *menos* a `sequence`, e devolve o evento já numerado — um emissor que
+aceitasse a `sequence` do chamador teria dois donos para o mesmo campo, e a
+monotonia deixaria de ser garantia para virar convenção.
+
+### Por que o emissor mora em `shared/`, e não em `04-websocket/`
+
+Esta é a decisão de decomposição do estilo, e é a que poderia ter quebrado o
+controle metodológico do repositório inteiro.
+
+O evento nasce de uma **mudança de estado no domínio** — hoje o
+`PATCH /exams/:id/status` do nível 3 —, não de uma conexão WebSocket. Se o
+emissor morasse no gateway, o nível 3 teria de importar código de
+`04-websocket/` para avisar que algo mudou: um estilo de API passaria a
+depender de outro, que é exatamente o que "os quatro estilos compartilham o
+mesmo domínio e o mesmo seed" existe para impedir. Com a dependência nessa
+direção, a medição de payload passaria a medir um REST que carrega WebSocket,
+e a comparação deixaria de ser sobre o estilo.
+
+Em `shared/`, quem muda o estado publica num emissor que **não sabe que
+WebSocket existe**, e o gateway é um assinante como qualquer outro. A direção
+fica `04-websocket` → `01-rest` → `shared`, e nunca o contrário. Isso não é
+convenção de desenho: `shared/events/exam-events.ts` não importa
+`@nestjs/common` nem `ws` — importa um tipo de `@shared/domain` e mais nada,
+pelo mesmo motivo que o resto de `shared/` não importa framework nenhum. Todos
+os pontos de entrada o consomem, e nenhum deles pode ser obrigado a carregar o
+container de outro.
+
+O custo dessa escolha é real, e aparece na topologia em vez de no desenho. O
+emissor é singleton **por módulo**, como os repositórios, então publicador e
+assinante precisam estar no mesmo container do Nest — é por isso que
+`04-websocket/app.module.ts` registra os controllers do nível 3, e é por isso
+que a porta 3030 serve REST além do WebSocket. A falha de não fazer isso seria
+**silenciosa**: o servidor sobe, o cliente conecta, recebe `subscribed`, e
+nunca recebe evento nenhum, porque o gateway assinou um emissor em que ninguém
+publica. A alternativa — um emissor global, importado como singleton de
+arquivo — devolveria uma porta "limpa" e traria de volta o estado compartilhado
+implícito que os repositórios por fábrica existem para não ter.
+
+### Por que o gateway é o único provider registrado pela classe
+
+Todo provider deste repositório é registrado por fábrica, com `inject`
+explícito. O gateway é a única exceção, e ela é por **impossibilidade
+técnica**, não por conveniência.
+
+A descoberta de gateways do Nest lê a metadata de `@WebSocketGateway()` a
+partir do **`metatype`** do provider. Com `useFactory`, o `metatype` é a função
+de fábrica, não a classe: o decorador continua escrito, a metadata continua
+lá, e o Nest simplesmente não olha para o lugar onde ela está. O gateway nunca
+é atachado, e o upgrade em `/events` devolve **HTTP 404**. Verificado lado a
+lado antes de o gateway existir:
+
+```
+provider por fabrica   -> erro de conexao
+provider por classe    -> OK  {"event":"connected"} | {"event":"pong"}
+```
+
+Repare no **modo de falhar**, que é o que torna isto digno de uma seção:
+`yarn build` passa, o servidor sobe, e os logs não acusam nada. O 404 só
+aparece quando alguém tenta conectar. É a mesma classe de defeito do
+`useWebSocketAdapter` ausente em `main.ts` — um build verde não é prova de que
+o serviço responde, e é por isso que o spec do gateway usa um cliente `ws` de
+verdade em vez de um mock do framework.
+
+A saída não é abandonar o espírito da regra. É a classe no `providers` **mais
+`@Inject(X)` explícito em cada parâmetro do construtor**: a dependência
+continua **escrita**, e não deduzida de `design:paramtypes`. É contra essa
+dedução que a regra existe, não contra a palavra `providers` — ela já derrubou
+este repositório uma vez, com 27 testes verdes e o servidor respondendo 500 em
+toda requisição, porque runtime e teste usavam transforms diferentes.
+
+### O que o canal de eventos ainda não garante
+
+Na mesma linha das duas seções equivalentes acima, e pelo mesmo motivo. Com
+uma diferença que importa: aqui, em três dos quatro casos, o que falta **não é
+um defeito a consertar** — é a propriedade do estilo. O material que compara
+WebSocket com polling costuma omitir exatamente esta lista.
+
+**Um evento emitido antes de o cliente conectar não chega**, e nada no servidor
+guarda o que ele perdeu. Não há replay, não há buffer, não há log de eventos.
+Quem reconecta descobre a perda pelo salto na `sequence` — descobre **que**
+perdeu, nunca **o que**; para saber o que, precisa voltar a perguntar ao REST,
+que é o estilo que entrega estado. Está fixado por teste em
+`04-websocket/events.gateway.spec.ts`, e o teste assere o **salto**, não só a
+ausência: sem essa asserção ele passaria igual se o evento perdido nunca
+tivesse sido emitido.
+
+**Um cliente offline simplesmente não recebe.** Não há fila, não há
+retentativa, não há confirmação de entrega. O `send()` do gateway confere
+`readyState` e desiste em silêncio quando a conexão não está aberta — que é o
+comportamento certo para um cliente que sumiu entre a emissão e a entrega, e
+que é também a admissão de que a entrega não é garantida.
+
+**E o servidor passa a ter estado por conexão.** Uma inscrição por cliente,
+criada no `subscribe` e cancelada no `disconnect` — memória que nenhum dos
+outros três estilos tem. O defeito mais comum desta classe de código é
+esquecer a metade que cancela, e ele não quebra nada: o servidor apenas fica um
+pouco mais lento a cada reconexão. Também está fixado por teste, com cinco
+ciclos de conexão e desconexão e a contagem de listeners voltando ao que era.
+
+**E o backpressure é a única das quatro linhas que nenhum teste toca**, o que
+precisa ser dito em vez de contornado. O gateway chama `send()` sem olhar
+`bufferedAmount`: um consumidor lento que não drena enche o buffer do servidor,
+e **nada neste repositório exercita isso**. (O cliente offline também não tem
+teste próprio, mas ele é consequência direta dos dois itens fixados — quem não
+está conectado não tem inscrição, e não há nada guardado para lhe entregar
+depois. O backpressure não é consequência de nada; é ausência, e é o único dos
+quatro que é defeito de verdade em vez de propriedade do estilo.)
+`benchmark/notification/results.json` publica a lista de custos não-fixados num
+campo próprio (`connectionCost.notPinned`), e um teste assere que ela tem
+**exatamente um** item e que esse item é este — implicar cobertura que não
+existe seria pior que a ausência.
+
+O polling não tem nenhum dos quatro problemas, e é por isso que ele continua
+existindo. O que ele tem em troca está medido em `benchmark/notification/`: 24
+requisições contra 3 mensagens para enxergar as mesmas três transições e, a
+partir do intervalo em que o cliente pergunta mais devagar do que o domínio
+muda, transições que ele **nunca** vê.
