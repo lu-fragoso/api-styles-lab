@@ -264,7 +264,8 @@ describe('renderComparisonClaim', () => {
     const c = compare('p95', contender('gRPC', SEPARATED_FAST), contender('REST nível 2', SEPARATED_SLOW))
     expect(c.claim).toBe(
       'gRPC ficou abaixo de REST nível 2 nesta bancada em p95, em 5 de 5 repetições: ' +
-        'a diferença de medianas (20,000 ms) supera a maior dispersão entre as repetições (2,000 ms).',
+        'a diferença de medianas (20,000 ms) não é menor que a maior dispersão entre as ' +
+        'repetições (2,000 ms).',
     )
   })
 
@@ -276,8 +277,33 @@ describe('renderComparisonClaim', () => {
     expect(c.lower).toBe('gRPC')
     expect(c.claim).toBe(
       'gRPC ficou abaixo de REST nível 2 nesta bancada em p95, em 5 de 5 repetições: ' +
-        'a diferença de medianas (20,000 ms) supera a maior dispersão entre as repetições (2,000 ms).',
+        'a diferença de medianas (20,000 ms) não é menor que a maior dispersão entre as ' +
+        'repetições (2,000 ms).',
     )
+  })
+
+  it('stays true at the boundary, where the difference EQUALS the ruler', () => {
+    // O limite da regra: `2 < 2` é falso, então a bancada separou os dois. Uma
+    // frase com "supera" afirmaria aqui que 2,000 ms supera 2,000 ms — falso,
+    // e impossível de conferir a partir dos dois números impressos.
+    //
+    // Não é um caso de laboratório: o cenário D mede com `Date.now()`, de
+    // resolução de 1 ms, então as amostras são inteiras ou frações curtas e
+    // este limite é alcançado com frequência. A primeira execução dos quatro
+    // cenários produziu exatamente um par aqui, e foi ela que obrigou a
+    // trocar a redação.
+    const c = compare(
+      'p95',
+      contender('A', [10, 10, 10, 10, 12]),
+      contender('B', [12, 12, 12, 12, 14]),
+    )
+    expect(c.indistinguishable).toBe(false)
+    expect(c.claim).toBe(
+      'A ficou abaixo de B nesta bancada em p95, em 5 de 5 repetições: a diferença de ' +
+        'medianas (2,000 ms) não é menor que a maior dispersão entre as repetições (2,000 ms).',
+    )
+    // A redação antiga volta vermelha aqui: ela diria "supera".
+    expect(c.claim).not.toContain('supera')
   })
 
   it('writes an indistinguishability sentence when the bench did not separate them', () => {
@@ -378,41 +404,211 @@ describe('readCheckCounts', () => {
 // ---------------------------------------------------------------------------
 // O DISPOSITIVO DE ÂNCORA: o README não pode afirmar o que a regra nega.
 //
-// Os dois testes abaixo leem o `results.json` publicado — que NÃO está sob
+// Os testes abaixo leem o `results.json` publicado — que NÃO está sob
 // `git diff --exit-code` e muda a cada execução — e o `README.md` ao lado.
 // Eles não verificam valor nenhum: verificam CONSISTÊNCIA entre os dois
 // arquivos. É a única forma de guarda que faz sentido sobre um artefato que
 // não reproduz.
+//
+// Eles varrem os QUATRO cenários, e não um: um cenário acrescentado sem a
+// prosa correspondente fica vermelho aqui. É o que torna "uma frase para cada
+// comparação publicada" uma propriedade verificada em vez de uma intenção.
 // ---------------------------------------------------------------------------
 
-interface PublishedResults {
-  readonly scenarioA: {
-    readonly comparisons: readonly Comparison[]
-  }
+interface PublishedDispersion {
+  readonly repetitions: number
+  readonly median: number
+  readonly min: number
+  readonly max: number
+  readonly spread: number
+  readonly samples: readonly number[]
 }
 
-const results = (): PublishedResults =>
-  JSON.parse(readFileSync(join(__dirname, 'results.json'), 'utf8')) as PublishedResults
+interface PublishedStyle {
+  readonly label: string
+  readonly p50: PublishedDispersion
+  readonly p95: PublishedDispersion
+  readonly iterationDurationP95?: PublishedDispersion
+  readonly extraReadings?: Readonly<Record<string, PublishedDispersion>>
+  readonly checks: { readonly names: readonly string[] }
+  readonly pinnedCounters: Readonly<Record<string, number>>
+}
+
+interface PublishedScenario {
+  readonly operation: string
+  readonly comparisons: readonly Comparison[]
+  readonly styles: Readonly<Record<string, PublishedStyle>>
+  readonly warmup: {
+    readonly discardedIterationsPerRepetition: number
+    readonly discardedIterationsTotal: number
+  }
+  readonly sameDataGuard?: Readonly<Record<string, unknown>>
+}
+
+const results = (): Readonly<Record<string, unknown>> =>
+  JSON.parse(readFileSync(join(__dirname, 'results.json'), 'utf8')) as Readonly<
+    Record<string, unknown>
+  >
 
 const readme = (): string => readFileSync(join(__dirname, 'README.md'), 'utf8')
 
+/** Os cenários publicados, descobertos pela CHAVE e não por uma lista escrita
+ *  aqui. Uma lista escrita aqui continuaria verde depois de alguém apagar um
+ *  cenário do artefato — e o teste que varre "todos os cenários" passaria
+ *  varrendo três. */
+const publishedScenarios = (): ReadonlyArray<readonly [string, PublishedScenario]> =>
+  Object.entries(results())
+    .filter(([key]) => /^scenario[A-Z]$/.test(key))
+    .map(([key, value]) => [key, value as PublishedScenario] as const)
+
+const EXPECTED_SCENARIO_KEYS = ['scenarioA', 'scenarioB', 'scenarioC', 'scenarioD']
+
 describe('benchmark/latency anchoring', () => {
-  it('publishes at least one comparison', () => {
-    // Sem isto, apagar o array faria os dois testes abaixo passarem vazios —
-    // o modo de falha que já produziu guardas verdes neste repositório.
-    expect(results().scenarioA.comparisons.length).toBeGreaterThanOrEqual(3)
+  it('publishes the four scenarios', () => {
+    // Sem isto, apagar um cenário faria todos os testes abaixo passarem sobre
+    // o que sobrou — o modo de falha que já produziu guardas verdes neste
+    // repositório.
+    expect(publishedScenarios().map(([key]) => key).sort()).toEqual(EXPECTED_SCENARIO_KEYS)
+  })
+
+  it('publishes at least one comparison in every scenario', () => {
+    for (const [key, scenario] of publishedScenarios()) {
+      expect(scenario.comparisons.length, key).toBeGreaterThanOrEqual(1)
+    }
   })
 
   it('keeps every published `claim` equal to what the rule produces from the numbers', () => {
-    for (const c of results().scenarioA.comparisons) {
-      expect(c.claim).toBe(renderComparisonClaim(c))
+    for (const [key, scenario] of publishedScenarios()) {
+      for (const c of scenario.comparisons) {
+        expect(c.claim, `${key} / ${c.statistic} / ${c.a} vs ${c.b}`).toBe(
+          renderComparisonClaim(c),
+        )
+      }
     }
   })
 
   it('finds every published claim, word for word, in the README', () => {
     const text = readme()
-    for (const c of results().scenarioA.comparisons) {
-      expect(text).toContain(c.claim)
+    for (const [key, scenario] of publishedScenarios()) {
+      for (const c of scenario.comparisons) {
+        expect(text, `${key}: missing claim`).toContain(c.claim)
+      }
+    }
+  })
+
+  it('compares only styles that the same scenario published', () => {
+    // Uma comparação cujo rótulo não existe entre os estilos do cenário
+    // mediria um estilo que não está publicado — e o leitor não teria onde
+    // conferir a dispersão que a frase cita.
+    for (const [key, scenario] of publishedScenarios()) {
+      const labels = Object.values(scenario.styles).map((style) => style.label)
+      for (const c of scenario.comparisons) {
+        expect(labels, `${key}: ${c.a}`).toContain(c.a)
+        expect(labels, `${key}: ${c.b}`).toContain(c.b)
+      }
+    }
+  })
+
+  it('publishes dispersion next to every median, never a number alone', () => {
+    // A regra 1 do plano, verificada sobre o artefato: `min`, `max` e
+    // `spread` ao lado de toda mediana, e as 5 amostras que a produziram.
+    for (const [key, scenario] of publishedScenarios()) {
+      for (const [styleKey, style] of Object.entries(scenario.styles)) {
+        const dispersions: ReadonlyArray<readonly [string, PublishedDispersion]> = [
+          ['p50', style.p50],
+          ['p95', style.p95],
+          ...(style.iterationDurationP95 === undefined
+            ? []
+            : ([['iterationDurationP95', style.iterationDurationP95]] as const)),
+          ...Object.entries(style.extraReadings ?? {}),
+        ]
+        for (const [name, d] of dispersions) {
+          const where = `${key}/${styleKey}/${name}`
+          expect(d.repetitions, where).toBe(5)
+          expect(d.samples.length, where).toBe(5)
+          expect(d.min, where).toBe(Math.min(...d.samples))
+          expect(d.max, where).toBe(Math.max(...d.samples))
+          // `spread` é derivado, e é o lado direito da regra de
+          // indistinguibilidade. Conferi-lo contra `max - min` é o que pega um
+          // artefato editado à mão.
+          //
+          // A tolerância de 0,001 ms é ARITMÉTICA, não frouxidão: os três
+          // campos são arredondados INDEPENDENTEMENTE a partir dos valores
+          // brutos que o k6 devolveu, e `arredonda(a - b)` difere de
+          // `arredonda(a) - arredonda(b)` em até uma unidade da última casa.
+          // O `spread` publicado é o bruto — é ele que a regra usou —, e é
+          // por isso que a igualdade exata contra os extremos publicados não
+          // pode valer. Uma unidade da casa de publicação é 0,001 ms; o piso
+          // de ruído desta bancada é o milissegundo inteiro, mil vezes maior,
+          // e qualquer edição capaz de mudar um veredito continua vermelha.
+          expect(Math.abs(d.spread - (d.max - d.min)), where).toBeLessThanOrEqual(0.001 + 1e-9)
+        }
+      }
+    }
+  })
+
+  it('never derives one ordinal count from the other in the published artifact', () => {
+    // `repetitionsWhereBLower === repetitions - repetitionsWhereALower` seria
+    // verdade sempre que não houvesse empate, e falso exatamente quando
+    // houvesse. A soma das duas NUNCA pode passar das repetições.
+    for (const [key, scenario] of publishedScenarios()) {
+      for (const c of scenario.comparisons) {
+        const where = `${key} / ${c.a} vs ${c.b}`
+        expect(c.repetitionsWhereALower + c.repetitionsWhereBLower, where).toBeLessThanOrEqual(
+          c.repetitions,
+        )
+        expect(c.repetitions, where).toBe(5)
+        // A outra derivação publicada, pela mesma tolerância de
+        // arredondamento independente e pelo mesmo motivo: `medianDifference`
+        // é o lado esquerdo da regra, e o leitor precisa poder conferi-lo
+        // contra as duas medianas que ele vê.
+        expect(
+          Math.abs(c.medianDifference - Math.abs(c.medianA - c.medianB)),
+          where,
+        ).toBeLessThanOrEqual(0.001 + 1e-9)
+      }
+    }
+  })
+
+  it('declares a warm-up in every scenario, and declares it as discarded', () => {
+    for (const [key, scenario] of publishedScenarios()) {
+      expect(scenario.warmup.discardedIterationsPerRepetition, key).toBeGreaterThan(0)
+      expect(scenario.warmup.discardedIterationsTotal, key).toBeGreaterThanOrEqual(
+        scenario.warmup.discardedIterationsPerRepetition * Object.keys(scenario.styles).length * 5,
+      )
+    }
+  })
+
+  it('carries a same-data guard in the three scenarios that reuse another benchmark', () => {
+    // B, C e D medem em tempo o que benchmark/payload/, benchmark/roundtrips/
+    // e benchmark/notification/ mediram em bytes, requisicoes e ciclos. Sem o
+    // bloco `sameDataGuard` no artefato, "sao os mesmos dados" seria uma
+    // afirmacao do README sem nada atras dela.
+    const guarded = new Map(publishedScenarios())
+    for (const key of ['scenarioB', 'scenarioC', 'scenarioD']) {
+      const scenario = guarded.get(key)
+      expect(scenario, key).toBeDefined()
+      expect((scenario as PublishedScenario).sameDataGuard, key).toBeDefined()
+      expect(
+        typeof ((scenario as PublishedScenario).sameDataGuard as { publishedIn?: unknown })
+          .publishedIn,
+        key,
+      ).toBe('string')
+    }
+  })
+
+  it('names the data it verified in every check name', () => {
+    // "As verificacoes passaram" precisa dizer O QUE foi verificado. Um nome
+    // generico (`body ok`) deixaria um cenario apontado para o exame errado
+    // publicar uma mediana plausivel com todas as verificacoes verdes.
+    for (const [key, scenario] of publishedScenarios()) {
+      for (const [styleKey, style] of Object.entries(scenario.styles)) {
+        expect(style.checks.names.length, `${key}/${styleKey}`).toBeGreaterThanOrEqual(2)
+        const carriesData = style.checks.names.some((name) =>
+          /EXM-\d{5}|requested|collected/.test(name),
+        )
+        expect(carriesData, `${key}/${styleKey}: ${style.checks.names.join(' | ')}`).toBe(true)
+      }
     }
   })
 
@@ -429,9 +625,7 @@ describe('benchmark/latency anchoring', () => {
       [/\d+(?:[.,]\d+)?\s*%\s*(?:de\s+)?(?:ganho|vantagem)\s+de\s+lat[êe]ncia/i, 'ganho percentual'],
     ]
     const text = readme()
-    const offenders = FORBIDDEN.filter(([pattern]) => pattern.test(text)).map(
-      ([, name]) => name,
-    )
+    const offenders = FORBIDDEN.filter(([pattern]) => pattern.test(text)).map(([, name]) => name)
     expect(offenders).toEqual([])
   })
 })

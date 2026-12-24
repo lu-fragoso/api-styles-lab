@@ -9,6 +9,7 @@
     "composeNetwork": "api-styles-lab_default",
     "targetsAre": "compose service names, resolved by the compose network DNS",
     "targetChoiceNote": "A alternativa era `yarn start:*` no host com alvo host.docker.internal:PORTA. Nao foi a escolhida: ali cada requisicao atravessaria a fronteira entre a VM do Docker Desktop e o host, e esse custo entraria em todos os numeros. Aqui k6 e servicos estao na MESMA rede de containers. A escolha muda o numero, e por isso esta gravada.",
+    "websocketServiceNote": "O cenario D sobe o servico `websocket` com `docker compose run` (container api-styles-lab-latency-websocket), sem publicar porta no host, e o reinicia antes de CADA execucao de k6 para zerar o estado em memoria — a tabela de transicoes e unidirecional e um exame nao aceita a mesma transicao duas vezes. O alvo continua sendo um nome resolvido pela rede do compose. A sondagem de prontidao dele roda num container na mesma rede, porque nao ha porta de host para sondar.",
     "nodeOrchestratorMajor": "v24",
     "nodeUnderTest": "v24.24.0",
     "os": "win32 10.0.26300",
@@ -17,6 +18,7 @@
     "logicalCpusUnderTest": 16,
     "dockerServerVersion": "29.10.2"
   },
+  "sameDataNote": "Os cenarios B, C e D medem, em tempo, EXATAMENTE os dados que benchmark/payload/, benchmark/roundtrips/ e benchmark/notification/ mediram em bytes, em requisicoes e em ciclos. Os parametros sao LIDOS daqueles artefatos, nao reescritos aqui, e benchmark/latency/same-data.ts recusa a medicao se o que os servicos respondem divergir do que aqueles artefatos publicaram. Campo `sameDataGuard` em cada cenario.",
   "scenarioA": {
     "operation": "ler um exame",
     "examId": "EXM-00001",
@@ -73,32 +75,44 @@
     },
     "warmup": {
       "note": "O aquecimento roda DENTRO do mesmo processo k6 da medicao, nas primeiras iteracoes de cada VU, e e descartado por tag (`phase=warmup`). As contagens abaixo sao LIDAS dos contadores do k6, nao ecoadas da configuracao, e run.ts se recusa a publicar se elas divergirem do esperado. Um aquecimento nao declarado e uma mao no resultado.",
-      "discardedRequestsPerRepetition": 200,
-      "discardedRequestsTotal": 3000,
-      "measuredRequestsPerRepetition": 2000,
-      "requestsSpentProbingReadiness": 12,
-      "probingNote": "As requisicoes de sondagem de prontidao tambem sao descartadas e tambem estao declaradas: elas chegaram ao servidor antes da medicao."
+      "discardedIterationsPerRepetition": 200,
+      "discardedIterationsTotal": 3000,
+      "measuredIterationsPerRepetition": 2000,
+      "pinnedCountersNote": "Alem das iteracoes, cada estilo fixa contadores proprios por fase (campo `pinnedCounters` em cada estilo): quantas emissoes cada iteracao produz. E a conferencia que pega um redirecionamento, uma retentativa ou um `return` cedo."
     },
     "readiness": {
-      "note": "Duas sondagens por estilo, as duas por tentativa-ate-responder e nenhuma por espera de tempo fixo. A primeira, do host pela porta publicada, prova que o processo esta de pe e devolve o exame certo. A segunda usa EXATAMENTE o caminho medido — um container k6 na rede do compose falando com o nome do servico. `attempts: 1` significa que ja estava de pe na primeira tentativa.",
+      "note": "Sondagem do host pela porta publicada, por tentativa-ate-responder e nunca por espera de tempo fixo. O id conferido e o que o servico DEVOLVEU, nao o que foi pedido. `attempts: 1` significa que ja estava de pe na primeira tentativa.",
       "byStyle": {
         "rest-level-2": {
-          "attemptsFromHost": 4,
-          "examIdReturnedToHost": "EXM-00001",
-          "attemptsThroughComposeNetwork": 1,
-          "requestsSpentProbing": 4
+          "attempts": 1,
+          "examIdReturned": "EXM-00001"
         },
         "grpc": {
-          "attemptsFromHost": 1,
-          "examIdReturnedToHost": "EXM-00001",
-          "attemptsThroughComposeNetwork": 1,
-          "requestsSpentProbing": 4
+          "attempts": 1,
+          "examIdReturned": "EXM-00001"
         },
         "graphql": {
-          "attemptsFromHost": 1,
-          "examIdReturnedToHost": "EXM-00001",
-          "attemptsThroughComposeNetwork": 1,
-          "requestsSpentProbing": 4
+          "attempts": 1,
+          "examIdReturned": "EXM-00001"
+        }
+      }
+    },
+    "networkProbe": {
+      "note": "Um container k6 de 1 VU, na rede do compose, rodando o MESMO script do cenario contra o nome do servico — exatamente o caminho que vai ser medido. A sondagem do host prova que o processo esta de pe; esta prova que o k6 chega nele e recebe o corpo certo. `attempts: 1` significa que ja estava de pe na primeira tentativa.",
+      "iterationsSpentProbing": 6,
+      "iterationsNote": "Iteracoes, LIDAS do contador `iterations` do k6, nao verificacoes: uma iteracao faz duas ou tres verificacoes em todos os cenarios daqui, e publicar a contagem de verificacoes sob este nome publicaria o dobro ou o triplo da verdade. Estas iteracoes chegaram ao servidor ANTES da medicao e estao declaradas por isso.",
+      "byStyle": {
+        "rest-level-2": {
+          "attempts": 1,
+          "iterations": 2
+        },
+        "grpc": {
+          "attempts": 1,
+          "iterations": 2
+        },
+        "graphql": {
+          "attempts": 1,
+          "iterations": 2
         }
       }
     },
@@ -110,44 +124,30 @@
         "durationMetric": "http_req_duration",
         "p50": {
           "repetitions": 5,
-          "median": 1.018,
-          "min": 0.987,
-          "max": 1.187,
-          "spread": 0.2,
+          "median": 1.093,
+          "min": 0.964,
+          "max": 1.48,
+          "spread": 0.516,
           "samples": [
-            1.187,
-            1.106,
-            1.018,
-            0.987,
-            1.012
+            1.247,
+            1.093,
+            1.053,
+            0.964,
+            1.48
           ]
         },
         "p95": {
           "repetitions": 5,
-          "median": 2.354,
-          "min": 2.124,
-          "max": 3.14,
-          "spread": 1.016,
+          "median": 2.437,
+          "min": 2.001,
+          "max": 3.461,
+          "spread": 1.46,
           "samples": [
-            3.14,
-            2.483,
-            2.325,
-            2.124,
-            2.354
-          ]
-        },
-        "iterationDurationP95": {
-          "repetitions": 5,
-          "median": 2.438,
-          "min": 2.197,
-          "max": 3.238,
-          "spread": 1.041,
-          "samples": [
-            3.238,
-            2.561,
-            2.411,
-            2.197,
-            2.438
+            3.212,
+            2.437,
+            2.376,
+            2.001,
+            3.461
           ]
         },
         "checks": {
@@ -168,6 +168,24 @@
             0,
             0,
             0
+          ]
+        },
+        "pinnedCounters": {
+          "http_req_duration{phase:warmup}": 200,
+          "http_req_duration{phase:measure}": 2000
+        },
+        "iterationDurationP95": {
+          "repetitions": 5,
+          "median": 2.521,
+          "min": 2.082,
+          "max": 3.554,
+          "spread": 1.472,
+          "samples": [
+            3.296,
+            2.521,
+            2.449,
+            2.082,
+            3.554
           ]
         }
       },
@@ -178,44 +196,30 @@
         "durationMetric": "grpc_req_duration",
         "p50": {
           "repetitions": 5,
-          "median": 2.414,
-          "min": 2.312,
-          "max": 2.692,
-          "spread": 0.38,
+          "median": 2.925,
+          "min": 2.487,
+          "max": 3.158,
+          "spread": 0.671,
           "samples": [
-            2.692,
-            2.414,
-            2.312,
-            2.461,
-            2.354
+            2.925,
+            2.487,
+            3.158,
+            2.959,
+            2.91
           ]
         },
         "p95": {
           "repetitions": 5,
-          "median": 4.592,
-          "min": 3.839,
-          "max": 6.786,
-          "spread": 2.947,
+          "median": 5.439,
+          "min": 4.297,
+          "max": 6.204,
+          "spread": 1.907,
           "samples": [
-            6.786,
-            4.24,
-            4.592,
-            3.839,
-            5.717
-          ]
-        },
-        "iterationDurationP95": {
-          "repetitions": 5,
-          "median": 4.703,
-          "min": 3.938,
-          "max": 6.897,
-          "spread": 2.959,
-          "samples": [
-            6.897,
-            4.316,
-            4.703,
-            3.938,
-            5.799
+            6.204,
+            4.297,
+            5.439,
+            4.468,
+            5.703
           ]
         },
         "checks": {
@@ -236,6 +240,24 @@
             0,
             0,
             0
+          ]
+        },
+        "pinnedCounters": {
+          "grpc_req_duration{phase:warmup}": 200,
+          "grpc_req_duration{phase:measure}": 2000
+        },
+        "iterationDurationP95": {
+          "repetitions": 5,
+          "median": 5.543,
+          "min": 4.389,
+          "max": 6.326,
+          "spread": 1.937,
+          "samples": [
+            6.326,
+            4.389,
+            5.543,
+            4.535,
+            5.797
           ]
         }
       },
@@ -246,44 +268,30 @@
         "durationMetric": "http_req_duration",
         "p50": {
           "repetitions": 5,
-          "median": 1.967,
-          "min": 1.865,
-          "max": 2.566,
-          "spread": 0.701,
+          "median": 1.95,
+          "min": 1.874,
+          "max": 2.64,
+          "spread": 0.766,
           "samples": [
-            2.566,
-            2.017,
-            1.967,
-            1.874,
-            1.865
+            2.64,
+            1.95,
+            2.021,
+            1.875,
+            1.874
           ]
         },
         "p95": {
           "repetitions": 5,
-          "median": 4.072,
-          "min": 3.848,
-          "max": 5.918,
-          "spread": 2.07,
+          "median": 4.238,
+          "min": 3.897,
+          "max": 5.727,
+          "spread": 1.83,
           "samples": [
-            5.918,
-            4.046,
-            4.22,
-            3.848,
-            4.072
-          ]
-        },
-        "iterationDurationP95": {
-          "repetitions": 5,
-          "median": 4.198,
-          "min": 3.932,
-          "max": 6.002,
-          "spread": 2.07,
-          "samples": [
-            6.002,
-            4.148,
-            4.319,
-            3.932,
-            4.198
+            5.727,
+            3.988,
+            4.313,
+            3.897,
+            4.238
           ]
         },
         "checks": {
@@ -305,6 +313,24 @@
             0,
             0
           ]
+        },
+        "pinnedCounters": {
+          "http_req_duration{phase:warmup}": 200,
+          "http_req_duration{phase:measure}": 2000
+        },
+        "iterationDurationP95": {
+          "repetitions": 5,
+          "median": 4.357,
+          "min": 3.987,
+          "max": 5.874,
+          "spread": 1.887,
+          "samples": [
+            5.874,
+            4.118,
+            4.389,
+            3.987,
+            4.357
+          ]
         }
       }
     },
@@ -313,108 +339,2662 @@
         "statistic": "p50",
         "a": "REST nível 2",
         "b": "gRPC",
-        "medianA": 1.018,
-        "medianB": 2.414,
-        "medianDifference": 1.396,
-        "spreadA": 0.2,
-        "spreadB": 0.38,
-        "largestSpread": 0.38,
+        "medianA": 1.093,
+        "medianB": 2.925,
+        "medianDifference": 1.832,
+        "spreadA": 0.516,
+        "spreadB": 0.671,
+        "largestSpread": 0.671,
         "indistinguishable": false,
         "lower": "REST nível 2",
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (1,396 ms) supera a maior dispersão entre as repetições (0,380 ms)."
+        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (1,832 ms) não é menor que a maior dispersão entre as repetições (0,671 ms)."
       },
       {
         "statistic": "p50",
         "a": "REST nível 2",
         "b": "GraphQL",
-        "medianA": 1.018,
-        "medianB": 1.967,
-        "medianDifference": 0.949,
-        "spreadA": 0.2,
-        "spreadB": 0.701,
-        "largestSpread": 0.701,
+        "medianA": 1.093,
+        "medianB": 1.95,
+        "medianDifference": 0.857,
+        "spreadA": 0.516,
+        "spreadB": 0.766,
+        "largestSpread": 0.766,
         "indistinguishable": false,
         "lower": "REST nível 2",
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,949 ms) supera a maior dispersão entre as repetições (0,701 ms)."
+        "claim": "REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,857 ms) não é menor que a maior dispersão entre as repetições (0,766 ms)."
       },
       {
         "statistic": "p50",
         "a": "gRPC",
         "b": "GraphQL",
-        "medianA": 2.414,
-        "medianB": 1.967,
-        "medianDifference": 0.447,
-        "spreadA": 0.38,
-        "spreadB": 0.701,
-        "largestSpread": 0.701,
-        "indistinguishable": true,
-        "lower": null,
+        "medianA": 2.925,
+        "medianB": 1.95,
+        "medianDifference": 0.975,
+        "spreadA": 0.671,
+        "spreadB": 0.766,
+        "largestSpread": 0.766,
+        "indistinguishable": false,
+        "lower": "GraphQL",
         "repetitions": 5,
         "repetitionsWhereALower": 0,
         "repetitionsWhereBLower": 5,
-        "claim": "gRPC e GraphQL são indistinguíveis nesta bancada em p50: a diferença de medianas (0,447 ms) não supera a maior dispersão entre as repetições (0,701 ms). gRPC ficou abaixo em 0 de 5 repetições."
+        "claim": "GraphQL ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,975 ms) não é menor que a maior dispersão entre as repetições (0,766 ms)."
       },
       {
         "statistic": "p95",
         "a": "REST nível 2",
         "b": "gRPC",
-        "medianA": 2.354,
-        "medianB": 4.592,
-        "medianDifference": 2.238,
-        "spreadA": 1.016,
-        "spreadB": 2.947,
-        "largestSpread": 2.947,
-        "indistinguishable": true,
-        "lower": null,
+        "medianA": 2.437,
+        "medianB": 5.439,
+        "medianDifference": 3.002,
+        "spreadA": 1.46,
+        "spreadB": 1.907,
+        "largestSpread": 1.907,
+        "indistinguishable": false,
+        "lower": "REST nível 2",
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "REST nível 2 e gRPC são indistinguíveis nesta bancada em p95: a diferença de medianas (2,238 ms) não supera a maior dispersão entre as repetições (2,947 ms). REST nível 2 ficou abaixo em 5 de 5 repetições."
+        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,002 ms) não é menor que a maior dispersão entre as repetições (1,907 ms)."
       },
       {
         "statistic": "p95",
         "a": "REST nível 2",
         "b": "GraphQL",
-        "medianA": 2.354,
-        "medianB": 4.072,
-        "medianDifference": 1.718,
-        "spreadA": 1.016,
-        "spreadB": 2.07,
-        "largestSpread": 2.07,
+        "medianA": 2.437,
+        "medianB": 4.238,
+        "medianDifference": 1.801,
+        "spreadA": 1.46,
+        "spreadB": 1.83,
+        "largestSpread": 1.83,
         "indistinguishable": true,
         "lower": null,
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "REST nível 2 e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (1,718 ms) não supera a maior dispersão entre as repetições (2,070 ms). REST nível 2 ficou abaixo em 5 de 5 repetições."
+        "claim": "REST nível 2 e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (1,801 ms) não supera a maior dispersão entre as repetições (1,830 ms). REST nível 2 ficou abaixo em 5 de 5 repetições."
       },
       {
         "statistic": "p95",
         "a": "gRPC",
         "b": "GraphQL",
-        "medianA": 4.592,
-        "medianB": 4.072,
-        "medianDifference": 0.52,
-        "spreadA": 2.947,
-        "spreadB": 2.07,
-        "largestSpread": 2.947,
+        "medianA": 5.439,
+        "medianB": 4.238,
+        "medianDifference": 1.201,
+        "spreadA": 1.907,
+        "spreadB": 1.83,
+        "largestSpread": 1.907,
+        "indistinguishable": true,
+        "lower": null,
+        "repetitions": 5,
+        "repetitionsWhereALower": 0,
+        "repetitionsWhereBLower": 5,
+        "claim": "gRPC e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (1,201 ms) não supera a maior dispersão entre as repetições (1,907 ms). gRPC ficou abaixo em 0 de 5 repetições."
+      }
+    ],
+    "comparisonsNote": "Pares, e nao um ranking. A relacao \"indistinguivel\" NAO e transitiva: A ~ B e B ~ C nao implicam A ~ C, e uma ordenacao total dos estilos esconderia exatamente isso. Cada frase em `claim` sai de aggregate.ts e e a mesma que o README cita palavra por palavra — aggregate.spec.ts falha se divergirem.",
+    "notApplicable": {
+      "websocket": "O cenario A NAO SE APLICA ao WebSocket, e inventar um equivalente forcado mediria outra coisa com o nome certo. \"Ler um exame\" e uma pergunta com resposta; o canal da porta 3030 nao responde perguntas — ele empurra transicoes de estado para quem assinou (ver 04-websocket/protocol.ts: as unicas mensagens de cliente sao `subscribe` e `unsubscribe`). Simular um read-one por cima dele exigiria inventar uma mensagem de requisicao que o protocolo nao tem, e o numero resultante mediria a invencao, nao o estilo. O que o WebSocket tem e o cenario D."
+    }
+  },
+  "scenarioB": {
+    "operation": "listar 50 exames",
+    "exams": 50,
+    "note": "Os MESMOS 50 exames do cenario B de benchmark/payload/, lidos daquele artefato e conferidos um a um contra o que cada servico devolve. Aquela medicao publicou 10.236 bytes de JSON contra 3.984 de Protobuf para esta lista; a pergunta deste cenario e se esses bytes aparecem no relogio quando nao ha rede.",
+    "dataReceivedNote": "dataReceivedBytes e o UNICO byte desta bancada, e ele NAO e o byte de benchmark/payload/: e byte de fio, contado pelo cliente k6, com cabecalho HTTP e enquadramento dentro. Esta publicado como leitura secundaria porque a pergunta deste cenario e sobre tempo, e porque as duas contagens nao respondem a mesma pergunta.",
+    "load": {
+      "vus": 10,
+      "warmupIterationsPerVu": 20,
+      "measuredIterationsPerVu": 200,
+      "repetitions": 5,
+      "executor": "per-vu-iterations",
+      "rounds": [
+        {
+          "round": 1,
+          "order": [
+            "rest-level-2",
+            "grpc",
+            "graphql"
+          ]
+        },
+        {
+          "round": 2,
+          "order": [
+            "grpc",
+            "graphql",
+            "rest-level-2"
+          ]
+        },
+        {
+          "round": 3,
+          "order": [
+            "graphql",
+            "rest-level-2",
+            "grpc"
+          ]
+        },
+        {
+          "round": 4,
+          "order": [
+            "rest-level-2",
+            "grpc",
+            "graphql"
+          ]
+        },
+        {
+          "round": 5,
+          "order": [
+            "grpc",
+            "graphql",
+            "rest-level-2"
+          ]
+        }
+      ],
+      "roundsNote": "Os estilos sao intercalados em rodadas, e a ordem gira a cada rodada. A repeticao i de cada estilo foi medida na mesma rodada que a repeticao i dos outros — e por isso a contagem ordinal par a par compara execucoes vizinhas no tempo, nao a primeira de um com a quinta do outro."
+    },
+    "warmup": {
+      "note": "O aquecimento roda DENTRO do mesmo processo k6 da medicao, nas primeiras iteracoes de cada VU, e e descartado por tag (`phase=warmup`). As contagens abaixo sao LIDAS dos contadores do k6, nao ecoadas da configuracao, e run.ts se recusa a publicar se elas divergirem do esperado. Um aquecimento nao declarado e uma mao no resultado.",
+      "discardedIterationsPerRepetition": 200,
+      "discardedIterationsTotal": 3000,
+      "measuredIterationsPerRepetition": 2000,
+      "pinnedCountersNote": "Alem das iteracoes, cada estilo fixa contadores proprios por fase (campo `pinnedCounters` em cada estilo): quantas emissoes cada iteracao produz. E a conferencia que pega um redirecionamento, uma retentativa ou um `return` cedo."
+    },
+    "readiness": {
+      "note": "Cada estilo foi sondado do host, por tentativa-ate-responder, e a lista conferida e a que o servico DEVOLVEU.",
+      "byStyle": {
+        "rest-level-2": {
+          "attempts": 2,
+          "examsReturned": 50
+        },
+        "grpc": {
+          "attempts": 1,
+          "examsReturned": 50
+        },
+        "graphql": {
+          "attempts": 1,
+          "examsReturned": 50
+        }
+      }
+    },
+    "sameDataGuard": {
+      "note": "Os 50 ids NAO estao escritos neste repositorio duas vezes: eles sao lidos de benchmark/payload/results.json e passados ao k6. A guarda assertSameListing compara, item a item e na ordem, o que cada um dos tres servicos devolveu com o que aquele artefato publicou, e LANCA em vez de publicar se divergirem. Comparar so o tamanho deixaria passar outros 50 exames.",
+      "publishedIn": "benchmark/payload/results.json",
+      "examIds": [
+        "EXM-00001",
+        "EXM-00002",
+        "EXM-00003",
+        "EXM-00004",
+        "EXM-00005",
+        "EXM-00006",
+        "EXM-00007",
+        "EXM-00008",
+        "EXM-00009",
+        "EXM-00010",
+        "EXM-00011",
+        "EXM-00012",
+        "EXM-00013",
+        "EXM-00014",
+        "EXM-00015",
+        "EXM-00016",
+        "EXM-00017",
+        "EXM-00018",
+        "EXM-00019",
+        "EXM-00020",
+        "EXM-00021",
+        "EXM-00022",
+        "EXM-00023",
+        "EXM-00024",
+        "EXM-00025",
+        "EXM-00026",
+        "EXM-00027",
+        "EXM-00028",
+        "EXM-00029",
+        "EXM-00030",
+        "EXM-00031",
+        "EXM-00032",
+        "EXM-00033",
+        "EXM-00034",
+        "EXM-00035",
+        "EXM-00036",
+        "EXM-00037",
+        "EXM-00038",
+        "EXM-00039",
+        "EXM-00040",
+        "EXM-00041",
+        "EXM-00042",
+        "EXM-00043",
+        "EXM-00044",
+        "EXM-00045",
+        "EXM-00046",
+        "EXM-00047",
+        "EXM-00048",
+        "EXM-00049",
+        "EXM-00050"
+      ],
+      "matchedBy": [
+        "rest-level-2",
+        "grpc",
+        "graphql"
+      ]
+    },
+    "networkProbe": {
+      "note": "Um container k6 de 1 VU, na rede do compose, rodando o MESMO script do cenario contra o nome do servico — exatamente o caminho que vai ser medido. A sondagem do host prova que o processo esta de pe; esta prova que o k6 chega nele e recebe o corpo certo. `attempts: 1` significa que ja estava de pe na primeira tentativa.",
+      "iterationsSpentProbing": 6,
+      "iterationsNote": "Iteracoes, LIDAS do contador `iterations` do k6, nao verificacoes: uma iteracao faz duas ou tres verificacoes em todos os cenarios daqui, e publicar a contagem de verificacoes sob este nome publicaria o dobro ou o triplo da verdade. Estas iteracoes chegaram ao servidor ANTES da medicao e estao declaradas por isso.",
+      "byStyle": {
+        "rest-level-2": {
+          "attempts": 1,
+          "iterations": 2
+        },
+        "grpc": {
+          "attempts": 1,
+          "iterations": 2
+        },
+        "graphql": {
+          "attempts": 1,
+          "iterations": 2
+        }
+      }
+    },
+    "styles": {
+      "rest-level-2": {
+        "label": "REST nível 2",
+        "operation": "GET /exams?limit=50",
+        "target": "rest-nivel-2:3002",
+        "durationMetric": "http_req_duration",
+        "p50": {
+          "repetitions": 5,
+          "median": 2.173,
+          "min": 1.912,
+          "max": 2.345,
+          "spread": 0.433,
+          "samples": [
+            2.345,
+            2.21,
+            1.912,
+            1.927,
+            2.173
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 5.39,
+          "min": 4.403,
+          "max": 6.795,
+          "spread": 2.392,
+          "samples": [
+            5.797,
+            5.39,
+            4.403,
+            4.484,
+            6.795
+          ]
+        },
+        "checks": {
+          "names": [
+            "body is 50 exams EXM-00001..EXM-00050",
+            "transport ok"
+          ],
+          "passesPerRepetition": [
+            4400,
+            4400,
+            4400,
+            4400,
+            4400
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "http_req_duration{phase:warmup}": 200,
+          "http_req_duration{phase:measure}": 2000
+        },
+        "iterationDurationP95": {
+          "repetitions": 5,
+          "median": 6.089,
+          "min": 5.21,
+          "max": 7.448,
+          "spread": 2.238,
+          "samples": [
+            6.457,
+            6.089,
+            5.21,
+            5.216,
+            7.448
+          ]
+        },
+        "extraReadings": {
+          "dataReceivedBytes": {
+            "repetitions": 5,
+            "median": 20952000,
+            "min": 20952000,
+            "max": 20952000,
+            "spread": 0,
+            "samples": [
+              20952000,
+              20952000,
+              20952000,
+              20952000,
+              20952000
+            ]
+          }
+        }
+      },
+      "grpc": {
+        "label": "gRPC",
+        "operation": "exams.ExamsService/ListExams (limit 50)",
+        "target": "grpc:3010",
+        "durationMetric": "grpc_req_duration",
+        "p50": {
+          "repetitions": 5,
+          "median": 7.431,
+          "min": 7.375,
+          "max": 7.664,
+          "spread": 0.289,
+          "samples": [
+            7.664,
+            7.375,
+            7.431,
+            7.427,
+            7.522
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 10.302,
+          "min": 9.63,
+          "max": 13.467,
+          "spread": 3.837,
+          "samples": [
+            12.777,
+            9.63,
+            10.302,
+            9.915,
+            13.467
+          ]
+        },
+        "checks": {
+          "names": [
+            "body is 50 exams EXM-00001..EXM-00050",
+            "transport ok"
+          ],
+          "passesPerRepetition": [
+            4400,
+            4400,
+            4400,
+            4400,
+            4400
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "grpc_req_duration{phase:warmup}": 200,
+          "grpc_req_duration{phase:measure}": 2000
+        },
+        "iterationDurationP95": {
+          "repetitions": 5,
+          "median": 10.893,
+          "min": 9.996,
+          "max": 13.837,
+          "spread": 3.841,
+          "samples": [
+            13.161,
+            9.996,
+            10.893,
+            10.414,
+            13.837
+          ]
+        },
+        "extraReadings": {
+          "dataReceivedBytes": {
+            "repetitions": 5,
+            "median": 8296477,
+            "min": 8296247,
+            "max": 8296494,
+            "spread": 247,
+            "samples": [
+              8296477,
+              8296494,
+              8296477,
+              8296247,
+              8296494
+            ]
+          }
+        }
+      },
+      "graphql": {
+        "label": "GraphQL",
+        "operation": "POST /graphql { exams(limit: 50) }",
+        "target": "graphql:3020",
+        "durationMetric": "http_req_duration",
+        "p50": {
+          "repetitions": 5,
+          "median": 6.747,
+          "min": 6.556,
+          "max": 7.545,
+          "spread": 0.989,
+          "samples": [
+            7.545,
+            7.102,
+            6.747,
+            6.556,
+            6.619
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 14.279,
+          "min": 13.513,
+          "max": 16.012,
+          "spread": 2.499,
+          "samples": [
+            16.012,
+            14.64,
+            14.279,
+            13.513,
+            13.797
+          ]
+        },
+        "checks": {
+          "names": [
+            "body is 50 exams EXM-00001..EXM-00050",
+            "transport ok"
+          ],
+          "passesPerRepetition": [
+            4400,
+            4400,
+            4400,
+            4400,
+            4400
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "http_req_duration{phase:warmup}": 200,
+          "http_req_duration{phase:measure}": 2000
+        },
+        "iterationDurationP95": {
+          "repetitions": 5,
+          "median": 14.789,
+          "min": 13.966,
+          "max": 16.472,
+          "spread": 2.506,
+          "samples": [
+            16.472,
+            15.093,
+            14.789,
+            13.966,
+            14.228
+          ]
+        },
+        "extraReadings": {
+          "dataReceivedBytes": {
+            "repetitions": 5,
+            "median": 16080000,
+            "min": 16080000,
+            "max": 16080000,
+            "spread": 0,
+            "samples": [
+              16080000,
+              16080000,
+              16080000,
+              16080000,
+              16080000
+            ]
+          }
+        }
+      }
+    },
+    "comparisons": [
+      {
+        "statistic": "p50",
+        "a": "REST nível 2",
+        "b": "gRPC",
+        "medianA": 2.173,
+        "medianB": 7.431,
+        "medianDifference": 5.258,
+        "spreadA": 0.433,
+        "spreadB": 0.289,
+        "largestSpread": 0.433,
+        "indistinguishable": false,
+        "lower": "REST nível 2",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (5,258 ms) não é menor que a maior dispersão entre as repetições (0,433 ms)."
+      },
+      {
+        "statistic": "p50",
+        "a": "REST nível 2",
+        "b": "GraphQL",
+        "medianA": 2.173,
+        "medianB": 6.747,
+        "medianDifference": 4.574,
+        "spreadA": 0.433,
+        "spreadB": 0.989,
+        "largestSpread": 0.989,
+        "indistinguishable": false,
+        "lower": "REST nível 2",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (4,574 ms) não é menor que a maior dispersão entre as repetições (0,989 ms)."
+      },
+      {
+        "statistic": "p50",
+        "a": "gRPC",
+        "b": "GraphQL",
+        "medianA": 7.431,
+        "medianB": 6.747,
+        "medianDifference": 0.684,
+        "spreadA": 0.289,
+        "spreadB": 0.989,
+        "largestSpread": 0.989,
+        "indistinguishable": true,
+        "lower": null,
+        "repetitions": 5,
+        "repetitionsWhereALower": 0,
+        "repetitionsWhereBLower": 5,
+        "claim": "gRPC e GraphQL são indistinguíveis nesta bancada em p50: a diferença de medianas (0,684 ms) não supera a maior dispersão entre as repetições (0,989 ms). gRPC ficou abaixo em 0 de 5 repetições."
+      },
+      {
+        "statistic": "p95",
+        "a": "REST nível 2",
+        "b": "gRPC",
+        "medianA": 5.39,
+        "medianB": 10.302,
+        "medianDifference": 4.912,
+        "spreadA": 2.392,
+        "spreadB": 3.837,
+        "largestSpread": 3.837,
+        "indistinguishable": false,
+        "lower": "REST nível 2",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (4,912 ms) não é menor que a maior dispersão entre as repetições (3,837 ms)."
+      },
+      {
+        "statistic": "p95",
+        "a": "REST nível 2",
+        "b": "GraphQL",
+        "medianA": 5.39,
+        "medianB": 14.279,
+        "medianDifference": 8.889,
+        "spreadA": 2.392,
+        "spreadB": 2.499,
+        "largestSpread": 2.499,
+        "indistinguishable": false,
+        "lower": "REST nível 2",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "REST nível 2 ficou abaixo de GraphQL nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (8,889 ms) não é menor que a maior dispersão entre as repetições (2,499 ms)."
+      },
+      {
+        "statistic": "p95",
+        "a": "gRPC",
+        "b": "GraphQL",
+        "medianA": 10.302,
+        "medianB": 14.279,
+        "medianDifference": 3.977,
+        "spreadA": 3.837,
+        "spreadB": 2.499,
+        "largestSpread": 3.837,
+        "indistinguishable": false,
+        "lower": "gRPC",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "gRPC ficou abaixo de GraphQL nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,977 ms) não é menor que a maior dispersão entre as repetições (3,837 ms)."
+      }
+    ],
+    "comparisonsNote": "Pares, e nao um ranking. A relacao \"indistinguivel\" NAO e transitiva: A ~ B e B ~ C nao implicam A ~ C, e uma ordenacao total dos estilos esconderia exatamente isso. Cada frase em `claim` sai de aggregate.ts e e a mesma que o README cita palavra por palavra — aggregate.spec.ts falha se divergirem.",
+    "notApplicable": {
+      "websocket": "Pelo mesmo motivo do cenario A: o canal de eventos nao responde perguntas. Nao existe \"listar 50 exames\" no protocolo da porta 3030."
+    }
+  },
+  "scenarioC": {
+    "operation": "montar a visao composta",
+    "examId": "EXM-00184",
+    "patientId": "PAT-0004",
+    "previousExamIds": [
+      "EXM-00164",
+      "EXM-00144",
+      "EXM-00124"
+    ],
+    "restRequests": [
+      "GET /exams/EXM-00184",
+      "GET /patients/PAT-0004",
+      "GET /practitioners/CRM-10003",
+      "GET /practitioners/CRM-10000",
+      "GET /exams?patientId=PAT-0004"
+    ],
+    "graphqlQuery": "{\n  exam(id: \"EXM-00184\") {\n    id\n    status\n    result { values { key value } notes reportedBy { crm name } }\n    patient { id name insurance }\n    requester { crm name }\n    previousExams(limit: 3) { id requestedAt }\n  }\n}",
+    "statisticNote": "A metrica publicada e composed_view_duration: a SOMA das duracoes de protocolo das requisicoes de uma iteracao (5 no REST, 1 no GraphQL). Publicar a mediana de http_req_duration do lado REST seria publicar a mediana de cinco requisicoes diferentes, que nao e o custo da visao composta.",
+    "citesNote": "benchmark/roundtrips/ mediu 5 requisicoes contra 1 para montar esta mesma visao. Aquela e uma vantagem de REDE: o numero que se multiplica pelo RTT quando a rede existe. Esta bancada nao tem rede, e e exatamente por isso que o cenario C vale a pena — ele mostra o que sobra da vantagem quando o RTT e zero.",
+    "load": {
+      "vus": 10,
+      "warmupIterationsPerVu": 20,
+      "measuredIterationsPerVu": 200,
+      "repetitions": 5,
+      "executor": "per-vu-iterations",
+      "rounds": [
+        {
+          "round": 1,
+          "order": [
+            "rest-level-2",
+            "graphql"
+          ]
+        },
+        {
+          "round": 2,
+          "order": [
+            "graphql",
+            "rest-level-2"
+          ]
+        },
+        {
+          "round": 3,
+          "order": [
+            "rest-level-2",
+            "graphql"
+          ]
+        },
+        {
+          "round": 4,
+          "order": [
+            "graphql",
+            "rest-level-2"
+          ]
+        },
+        {
+          "round": 5,
+          "order": [
+            "rest-level-2",
+            "graphql"
+          ]
+        }
+      ],
+      "roundsNote": "Os estilos sao intercalados em rodadas, e a ordem gira a cada rodada. A repeticao i de cada estilo foi medida na mesma rodada que a repeticao i dos outros — e por isso a contagem ordinal par a par compara execucoes vizinhas no tempo, nao a primeira de um com a quinta do outro."
+    },
+    "warmup": {
+      "note": "O aquecimento roda DENTRO do mesmo processo k6 da medicao, nas primeiras iteracoes de cada VU, e e descartado por tag (`phase=warmup`). As contagens abaixo sao LIDAS dos contadores do k6, nao ecoadas da configuracao, e run.ts se recusa a publicar se elas divergirem do esperado. Um aquecimento nao declarado e uma mao no resultado.",
+      "discardedIterationsPerRepetition": 200,
+      "discardedIterationsTotal": 2000,
+      "measuredIterationsPerRepetition": 2000,
+      "pinnedCountersNote": "Alem das iteracoes, cada estilo fixa contadores proprios por fase (campo `pinnedCounters` em cada estilo): quantas emissoes cada iteracao produz. E a conferencia que pega um redirecionamento, uma retentativa ou um `return` cedo."
+    },
+    "readiness": {
+      "note": "Cada lado montou a visao composta do host, por tentativa-ate-responder, pelo mesmo caminho que o cenario k6 usa de dentro da rede.",
+      "byStyle": {
+        "rest-level-2": {
+          "attempts": 2,
+          "requests": 5
+        },
+        "graphql": {
+          "attempts": 1,
+          "requests": 1
+        }
+      }
+    },
+    "sameDataGuard": {
+      "note": "A visao composta e a consulta GraphQL sao LIDAS de benchmark/roundtrips/results.json e passadas ao k6 — a consulta palavra por palavra, nao reescrita aqui. assertSameComposedView compara o que os dois servicos respondem HOJE com o que aquele artefato publicou, campo a campo, e assertSameRestRoundtrip confere que o lado REST ainda precisa das mesmas cinco requisicoes. As duas LANCAM em vez de publicar.",
+      "publishedIn": "benchmark/roundtrips/results.json",
+      "examId": "EXM-00184",
+      "patientId": "PAT-0004",
+      "requesterCrm": "CRM-10003",
+      "reportedBy": "CRM-10000",
+      "previousExamIds": [
+        "EXM-00164",
+        "EXM-00144",
+        "EXM-00124"
+      ],
+      "restRequests": [
+        "GET /exams/EXM-00184",
+        "GET /patients/PAT-0004",
+        "GET /practitioners/CRM-10003",
+        "GET /practitioners/CRM-10000",
+        "GET /exams?patientId=PAT-0004"
+      ],
+      "matchedBy": [
+        "rest-level-2",
+        "graphql"
+      ]
+    },
+    "networkProbe": {
+      "note": "Um container k6 de 1 VU, na rede do compose, rodando o MESMO script do cenario contra o nome do servico — exatamente o caminho que vai ser medido. A sondagem do host prova que o processo esta de pe; esta prova que o k6 chega nele e recebe o corpo certo. `attempts: 1` significa que ja estava de pe na primeira tentativa.",
+      "iterationsSpentProbing": 4,
+      "iterationsNote": "Iteracoes, LIDAS do contador `iterations` do k6, nao verificacoes: uma iteracao faz duas ou tres verificacoes em todos os cenarios daqui, e publicar a contagem de verificacoes sob este nome publicaria o dobro ou o triplo da verdade. Estas iteracoes chegaram ao servidor ANTES da medicao e estao declaradas por isso.",
+      "byStyle": {
+        "rest-level-2": {
+          "attempts": 1,
+          "iterations": 2
+        },
+        "graphql": {
+          "attempts": 1,
+          "iterations": 2
+        }
+      }
+    },
+    "styles": {
+      "rest-level-2": {
+        "label": "REST nível 2",
+        "operation": "5 requisições: GET /exams/EXM-00184 + GET /patients/PAT-0004 + GET /practitioners/CRM-10003 + GET /practitioners/CRM-10000 + GET /exams?patientId=PAT-0004",
+        "target": "rest-nivel-2:3002",
+        "durationMetric": "composed_view_duration",
+        "p50": {
+          "repetitions": 5,
+          "median": 4.61,
+          "min": 4.35,
+          "max": 4.718,
+          "spread": 0.368,
+          "samples": [
+            4.681,
+            4.718,
+            4.61,
+            4.44,
+            4.35
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 8.795,
+          "min": 8.387,
+          "max": 9.014,
+          "spread": 0.627,
+          "samples": [
+            8.856,
+            9.014,
+            8.795,
+            8.513,
+            8.387
+          ]
+        },
+        "checks": {
+          "names": [
+            "composed view is EXM-00184 of PAT-0004",
+            "transport ok"
+          ],
+          "passesPerRepetition": [
+            4400,
+            4400,
+            4400,
+            4400,
+            4400
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "composed_view_duration{phase:warmup}": 200,
+          "composed_view_duration{phase:measure}": 2000,
+          "http_reqs{phase:warmup}": 1000,
+          "http_reqs{phase:measure}": 10000
+        },
+        "iterationDurationP95": {
+          "repetitions": 5,
+          "median": 9.284,
+          "min": 8.807,
+          "max": 9.546,
+          "spread": 0.739,
+          "samples": [
+            9.286,
+            9.546,
+            9.284,
+            8.928,
+            8.807
+          ]
+        }
+      },
+      "graphql": {
+        "label": "GraphQL",
+        "operation": "1 requisição: POST /graphql com a consulta composta",
+        "target": "graphql:3020",
+        "durationMetric": "composed_view_duration",
+        "p50": {
+          "repetitions": 5,
+          "median": 2.484,
+          "min": 2.461,
+          "max": 2.639,
+          "spread": 0.178,
+          "samples": [
+            2.639,
+            2.556,
+            2.474,
+            2.484,
+            2.461
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 5.232,
+          "min": 5.018,
+          "max": 5.477,
+          "spread": 0.459,
+          "samples": [
+            5.477,
+            5.232,
+            5.038,
+            5.447,
+            5.018
+          ]
+        },
+        "checks": {
+          "names": [
+            "composed view is EXM-00184 of PAT-0004",
+            "transport ok"
+          ],
+          "passesPerRepetition": [
+            4400,
+            4400,
+            4400,
+            4400,
+            4400
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "composed_view_duration{phase:warmup}": 200,
+          "composed_view_duration{phase:measure}": 2000,
+          "http_reqs{phase:warmup}": 200,
+          "http_reqs{phase:measure}": 2000
+        },
+        "iterationDurationP95": {
+          "repetitions": 5,
+          "median": 5.372,
+          "min": 5.142,
+          "max": 5.643,
+          "spread": 0.501,
+          "samples": [
+            5.643,
+            5.372,
+            5.172,
+            5.626,
+            5.142
+          ]
+        }
+      }
+    },
+    "comparisons": [
+      {
+        "statistic": "p50",
+        "a": "REST nível 2",
+        "b": "GraphQL",
+        "medianA": 4.61,
+        "medianB": 2.484,
+        "medianDifference": 2.126,
+        "spreadA": 0.368,
+        "spreadB": 0.178,
+        "largestSpread": 0.368,
+        "indistinguishable": false,
+        "lower": "GraphQL",
+        "repetitions": 5,
+        "repetitionsWhereALower": 0,
+        "repetitionsWhereBLower": 5,
+        "claim": "GraphQL ficou abaixo de REST nível 2 nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (2,126 ms) não é menor que a maior dispersão entre as repetições (0,368 ms)."
+      },
+      {
+        "statistic": "p95",
+        "a": "REST nível 2",
+        "b": "GraphQL",
+        "medianA": 8.795,
+        "medianB": 5.232,
+        "medianDifference": 3.563,
+        "spreadA": 0.627,
+        "spreadB": 0.459,
+        "largestSpread": 0.627,
+        "indistinguishable": false,
+        "lower": "GraphQL",
+        "repetitions": 5,
+        "repetitionsWhereALower": 0,
+        "repetitionsWhereBLower": 5,
+        "claim": "GraphQL ficou abaixo de REST nível 2 nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,563 ms) não é menor que a maior dispersão entre as repetições (0,627 ms)."
+      }
+    ],
+    "comparisonsNote": "Pares, e nao um ranking. A relacao \"indistinguivel\" NAO e transitiva: A ~ B e B ~ C nao implicam A ~ C, e uma ordenacao total dos estilos esconderia exatamente isso. Cada frase em `claim` sai de aggregate.ts e e a mesma que o README cita palavra por palavra — aggregate.spec.ts falha se divergirem.",
+    "notApplicable": {
+      "grpc": "O cenario C NAO SE APLICA ao gRPC. A visao composta precisa de paciente e de medico, e o exams.proto tem ExamsService e mais nada — nao ha PatientsService nem PractitionersService. Monta-la exigiria inventar servicos que o contrato nao tem, e o numero mediria a invencao. Mesma decisao, pelo mesmo motivo, que deixou o WebSocket fora do cenario A.",
+      "websocket": "Pelo mesmo motivo do cenario A: o canal de eventos nao responde perguntas."
+    }
+  },
+  "scenarioD": {
+    "operation": "descobrir que um exame mudou de estado",
+    "transition": "requested -> collected",
+    "citesNote": "benchmark/notification/ ja mediu isto EM CICLOS. O achado mais forte de la e independente de tempo e continua valendo: passado o vao entre transicoes, o cliente de polling nao chega atrasado — ele NUNCA VE o estado intermediario. Polling entrega estado; push entrega transicoes. Este cenario acrescenta a dimensao que faltava la (quanto tempo) e nao repete nenhuma daquelas contagens.",
+    "phaseNote": "A transicao acontece logo DEPOIS de uma pergunta de polling, que e o alinhamento de fase mais caro para o polling: ele espera um intervalo inteiro ate a proxima pergunta. benchmark/notification/ varreu os quatro alinhamentos possiveis e mediu o atraso indo de 1 a `intervalo` ciclos, com media (intervalo + 1) / 2 — esse achado e citado, nao remedido aqui.",
+    "referenceInstantNote": "discovery_delay e `descoberta - envio do PATCH`, dos dois lados. A transicao acontece DENTRO do PATCH, no servidor, e nenhum cliente observa esse instante; o envio do PATCH e o que os dois lados tem em comum. A parcela de ida do PATCH entra nos dois numeros e esta publicada a parte (transitionRequestMedian).",
+    "clockNote": "O relogio do cliente k6 e Date.now(), de resolucao de 1 ms — nao existe performance.now() neste runtime. Por isso o quanto o evento do push chega ANTES da resposta do proprio PATCH nao e publicado em tempo: vai como contagem ordinal (eventsBeforePatchResponse), que nao depende de resolucao e e um PISO, porque conta so as iteracoes em que a diferenca passou de um milissegundo inteiro.",
+    "pushAdvantageNote": "Quando o evento acontece, a conexao do push JA ESTA ABERTA e a inscricao JA ESTA FEITA. O que isso custa esta medido a parte em setupMedian (abrir a conexao e receber `subscribed`) em vez de somado ao atraso — e numericamente e o que uma conexao longeva amortizaria. Do outro lado, o polling foi medido COM e SEM keep-alive: sem ele cada pergunta paga connect, e esse custo cai DENTRO do atraso (pollConnectingMedian).",
+    "warmupNote": "A conexao do push e POR ITERACAO. E a resposta a pergunta que a Task 1 deixou em aberto: com a conexao por iteracao, \"as primeiras N iteracoes\" significa para o push exatamente o que significa para os estilos HTTP, e o aquecimento e o mesmo dispositivo sem excecao escrita para um caso. O preco esta dito e medido em setupMedian.",
+    "poolNote": "Cada iteracao consome UM exame: a tabela TRANSITIONS e unidirecional e um exame aceita requested -> collected uma vez so. O servico e reiniciado antes de cada execucao de k6, o que devolve os 50 exames do seed a requested, e a pos-condicao assertPoolDrained confere NO SERVICO que os 50 foram consumidos.",
+    "load": {
+      "vus": 1,
+      "warmupIterationsPerVu": 5,
+      "measuredIterationsPerVu": 45,
+      "repetitions": 5,
+      "executor": "per-vu-iterations",
+      "rounds": [
+        {
+          "round": 1,
+          "order": [
+            "push",
+            "polling-50ms-keepalive-on",
+            "polling-50ms-keepalive-off",
+            "polling-100ms-keepalive-on",
+            "polling-100ms-keepalive-off",
+            "polling-250ms-keepalive-on",
+            "polling-250ms-keepalive-off",
+            "polling-500ms-keepalive-on",
+            "polling-500ms-keepalive-off"
+          ]
+        },
+        {
+          "round": 2,
+          "order": [
+            "polling-50ms-keepalive-on",
+            "polling-50ms-keepalive-off",
+            "polling-100ms-keepalive-on",
+            "polling-100ms-keepalive-off",
+            "polling-250ms-keepalive-on",
+            "polling-250ms-keepalive-off",
+            "polling-500ms-keepalive-on",
+            "polling-500ms-keepalive-off",
+            "push"
+          ]
+        },
+        {
+          "round": 3,
+          "order": [
+            "polling-50ms-keepalive-off",
+            "polling-100ms-keepalive-on",
+            "polling-100ms-keepalive-off",
+            "polling-250ms-keepalive-on",
+            "polling-250ms-keepalive-off",
+            "polling-500ms-keepalive-on",
+            "polling-500ms-keepalive-off",
+            "push",
+            "polling-50ms-keepalive-on"
+          ]
+        },
+        {
+          "round": 4,
+          "order": [
+            "polling-100ms-keepalive-on",
+            "polling-100ms-keepalive-off",
+            "polling-250ms-keepalive-on",
+            "polling-250ms-keepalive-off",
+            "polling-500ms-keepalive-on",
+            "polling-500ms-keepalive-off",
+            "push",
+            "polling-50ms-keepalive-on",
+            "polling-50ms-keepalive-off"
+          ]
+        },
+        {
+          "round": 5,
+          "order": [
+            "polling-100ms-keepalive-off",
+            "polling-250ms-keepalive-on",
+            "polling-250ms-keepalive-off",
+            "polling-500ms-keepalive-on",
+            "polling-500ms-keepalive-off",
+            "push",
+            "polling-50ms-keepalive-on",
+            "polling-50ms-keepalive-off",
+            "polling-100ms-keepalive-on"
+          ]
+        }
+      ],
+      "roundsNote": "Os estilos sao intercalados em rodadas, e a ordem gira a cada rodada. A repeticao i de cada estilo foi medida na mesma rodada que a repeticao i dos outros — e por isso a contagem ordinal par a par compara execucoes vizinhas no tempo, nao a primeira de um com a quinta do outro."
+    },
+    "warmup": {
+      "note": "O aquecimento roda DENTRO do mesmo processo k6 da medicao, nas primeiras iteracoes de cada VU, e e descartado por tag (`phase=warmup`). As contagens abaixo sao LIDAS dos contadores do k6, nao ecoadas da configuracao, e run.ts se recusa a publicar se elas divergirem do esperado. Um aquecimento nao declarado e uma mao no resultado.",
+      "discardedIterationsPerRepetition": 5,
+      "discardedIterationsTotal": 225,
+      "measuredIterationsPerRepetition": 45,
+      "pinnedCountersNote": "Alem das iteracoes, cada estilo fixa contadores proprios por fase (campo `pinnedCounters` em cada estilo): quantas emissoes cada iteracao produz. E a conferencia que pega um redirecionamento, uma retentativa ou um `return` cedo."
+    },
+    "readiness": {
+      "note": "O servico do cenario D nao publica porta no host (ver environment.websocketServiceNote), entao a sondagem roda num container na MESMA rede, com a mesma imagem dos servicos. A semantica e a das outras: tentativa-ate-responder, e o que se confere e o corpo que o servico DEVOLVEU. Ela roda de novo antes de CADA execucao, depois de cada reinicio.",
+      "attemptsOnFirstStart": 3,
+      "poolSize": 50,
+      "firstExamId": "EXM-00001"
+    },
+    "sameDataGuard": {
+      "note": "A transicao medida e LIDA de benchmark/notification/results.json — a primeira da linha do tempo daquela medicao — e assertSameTransition recusa a medicao se o lote do servico nao comecar no mesmo exame, nao estiver no mesmo status de origem, ou nao tiver exatamente um exame por iteracao. A guarda roda antes de CADA uma das 45 execucoes, nao so uma vez.",
+      "publishedIn": "benchmark/notification/results.json",
+      "examId": "EXM-00001",
+      "from": "requested",
+      "to": "collected",
+      "poolSizePerRun": 50
+    },
+    "styles": {
+      "push": {
+        "label": "push por WebSocket",
+        "operation": "ws://…/events, subscribe sem filtro",
+        "target": "api-styles-lab-latency-websocket:3030",
+        "durationMetric": "discovery_delay",
+        "p50": {
+          "repetitions": 5,
+          "median": 1,
+          "min": 1,
+          "max": 1,
+          "spread": 0,
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 1,
+          "min": 1,
+          "max": 1,
+          "spread": 0,
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "checks": {
+          "names": [
+            "push discovered collected",
+            "subscribed before the transition",
+            "transition requested->collected accepted"
+          ],
+          "passesPerRepetition": [
+            150,
+            150,
+            150,
+            150,
+            150
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "discovery_delay{phase:warmup}": 5,
+          "discovery_delay{phase:measure}": 45,
+          "http_reqs{phase:warmup,role:transition}": 5,
+          "http_reqs{phase:measure,role:transition}": 45,
+          "ws_sessions{phase:warmup}": 5,
+          "ws_sessions{phase:measure}": 45
+        },
+        "extraReadings": {
+          "setupMedian": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "wsHandshakeMedian": {
+            "repetitions": 5,
+            "median": 0.398,
+            "min": 0.367,
+            "max": 0.409,
+            "spread": 0.041,
+            "samples": [
+              0.367,
+              0.404,
+              0.393,
+              0.398,
+              0.409
+            ]
+          },
+          "eventsBeforePatchResponse": {
+            "repetitions": 5,
+            "median": 10,
+            "min": 6,
+            "max": 11,
+            "spread": 5,
+            "samples": [
+              6,
+              10,
+              11,
+              7,
+              10
+            ]
+          },
+          "transitionRequestMedian": {
+            "repetitions": 5,
+            "median": 0.665,
+            "min": 0.573,
+            "max": 0.755,
+            "spread": 0.181,
+            "samples": [
+              0.573,
+              0.7,
+              0.616,
+              0.755,
+              0.665
+            ]
+          }
+        }
+      },
+      "polling-50ms-keepalive-on": {
+        "label": "polling a cada 50 ms (keep-alive ligado)",
+        "operation": "GET /exams/:id a cada 50 ms",
+        "target": "api-styles-lab-latency-websocket:3030",
+        "durationMetric": "discovery_delay",
+        "p50": {
+          "repetitions": 5,
+          "median": 51,
+          "min": 50,
+          "max": 51,
+          "spread": 1,
+          "samples": [
+            50,
+            51,
+            51,
+            51,
+            51
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 52,
+          "min": 52,
+          "max": 52,
+          "spread": 0,
+          "samples": [
+            52,
+            52,
+            52,
+            52,
+            52
+          ]
+        },
+        "checks": {
+          "names": [
+            "baseline poll sees requested",
+            "polling discovered collected",
+            "transition requested->collected accepted"
+          ],
+          "passesPerRepetition": [
+            150,
+            150,
+            150,
+            150,
+            150
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "discovery_delay{phase:warmup}": 5,
+          "discovery_delay{phase:measure}": 45,
+          "http_reqs{phase:warmup,role:transition}": 5,
+          "http_reqs{phase:measure,role:transition}": 45,
+          "http_reqs{phase:warmup,role:baseline}": 5,
+          "http_reqs{phase:measure,role:baseline}": 45
+        },
+        "extraReadings": {
+          "pollPeriodMedian": {
+            "repetitions": 5,
+            "median": 50,
+            "min": 50,
+            "max": 51,
+            "spread": 1,
+            "samples": [
+              50,
+              51,
+              50,
+              50,
+              50
+            ]
+          },
+          "pollsUntilDiscoveryMedian": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollsUntilDiscoveryMax": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollConnectingMedian": {
+            "repetitions": 5,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "spread": 0,
+            "samples": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "pollRequests": {
+            "repetitions": 5,
+            "median": 45,
+            "min": 45,
+            "max": 45,
+            "spread": 0,
+            "samples": [
+              45,
+              45,
+              45,
+              45,
+              45
+            ]
+          },
+          "transitionRequestMedian": {
+            "repetitions": 5,
+            "median": 0.67,
+            "min": 0.592,
+            "max": 0.75,
+            "spread": 0.159,
+            "samples": [
+              0.67,
+              0.75,
+              0.592,
+              0.619,
+              0.687
+            ]
+          }
+        }
+      },
+      "polling-50ms-keepalive-off": {
+        "label": "polling a cada 50 ms (keep-alive desligado)",
+        "operation": "GET /exams/:id a cada 50 ms",
+        "target": "api-styles-lab-latency-websocket:3030",
+        "durationMetric": "discovery_delay",
+        "p50": {
+          "repetitions": 5,
+          "median": 51,
+          "min": 51,
+          "max": 51,
+          "spread": 0,
+          "samples": [
+            51,
+            51,
+            51,
+            51,
+            51
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 52,
+          "min": 51.8,
+          "max": 52,
+          "spread": 0.2,
+          "samples": [
+            52,
+            51.8,
+            52,
+            52,
+            52
+          ]
+        },
+        "checks": {
+          "names": [
+            "baseline poll sees requested",
+            "polling discovered collected",
+            "transition requested->collected accepted"
+          ],
+          "passesPerRepetition": [
+            150,
+            150,
+            150,
+            150,
+            150
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "discovery_delay{phase:warmup}": 5,
+          "discovery_delay{phase:measure}": 45,
+          "http_reqs{phase:warmup,role:transition}": 5,
+          "http_reqs{phase:measure,role:transition}": 45,
+          "http_reqs{phase:warmup,role:baseline}": 5,
+          "http_reqs{phase:measure,role:baseline}": 45
+        },
+        "extraReadings": {
+          "pollPeriodMedian": {
+            "repetitions": 5,
+            "median": 50,
+            "min": 50,
+            "max": 50,
+            "spread": 0,
+            "samples": [
+              50,
+              50,
+              50,
+              50,
+              50
+            ]
+          },
+          "pollsUntilDiscoveryMedian": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollsUntilDiscoveryMax": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollConnectingMedian": {
+            "repetitions": 5,
+            "median": 0.211,
+            "min": 0.197,
+            "max": 0.232,
+            "spread": 0.035,
+            "samples": [
+              0.211,
+              0.212,
+              0.232,
+              0.203,
+              0.197
+            ]
+          },
+          "pollRequests": {
+            "repetitions": 5,
+            "median": 45,
+            "min": 45,
+            "max": 45,
+            "spread": 0,
+            "samples": [
+              45,
+              45,
+              45,
+              45,
+              45
+            ]
+          },
+          "transitionRequestMedian": {
+            "repetitions": 5,
+            "median": 0.626,
+            "min": 0.607,
+            "max": 0.646,
+            "spread": 0.04,
+            "samples": [
+              0.646,
+              0.607,
+              0.641,
+              0.62,
+              0.626
+            ]
+          }
+        }
+      },
+      "polling-100ms-keepalive-on": {
+        "label": "polling a cada 100 ms (keep-alive ligado)",
+        "operation": "GET /exams/:id a cada 100 ms",
+        "target": "api-styles-lab-latency-websocket:3030",
+        "durationMetric": "discovery_delay",
+        "p50": {
+          "repetitions": 5,
+          "median": 101,
+          "min": 101,
+          "max": 101,
+          "spread": 0,
+          "samples": [
+            101,
+            101,
+            101,
+            101,
+            101
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 102,
+          "min": 102,
+          "max": 102,
+          "spread": 0,
+          "samples": [
+            102,
+            102,
+            102,
+            102,
+            102
+          ]
+        },
+        "checks": {
+          "names": [
+            "baseline poll sees requested",
+            "polling discovered collected",
+            "transition requested->collected accepted"
+          ],
+          "passesPerRepetition": [
+            150,
+            150,
+            150,
+            150,
+            150
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "discovery_delay{phase:warmup}": 5,
+          "discovery_delay{phase:measure}": 45,
+          "http_reqs{phase:warmup,role:transition}": 5,
+          "http_reqs{phase:measure,role:transition}": 45,
+          "http_reqs{phase:warmup,role:baseline}": 5,
+          "http_reqs{phase:measure,role:baseline}": 45
+        },
+        "extraReadings": {
+          "pollPeriodMedian": {
+            "repetitions": 5,
+            "median": 101,
+            "min": 101,
+            "max": 101,
+            "spread": 0,
+            "samples": [
+              101,
+              101,
+              101,
+              101,
+              101
+            ]
+          },
+          "pollsUntilDiscoveryMedian": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollsUntilDiscoveryMax": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollConnectingMedian": {
+            "repetitions": 5,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "spread": 0,
+            "samples": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "pollRequests": {
+            "repetitions": 5,
+            "median": 45,
+            "min": 45,
+            "max": 45,
+            "spread": 0,
+            "samples": [
+              45,
+              45,
+              45,
+              45,
+              45
+            ]
+          },
+          "transitionRequestMedian": {
+            "repetitions": 5,
+            "median": 0.694,
+            "min": 0.653,
+            "max": 0.709,
+            "spread": 0.055,
+            "samples": [
+              0.694,
+              0.709,
+              0.653,
+              0.705,
+              0.666
+            ]
+          }
+        }
+      },
+      "polling-100ms-keepalive-off": {
+        "label": "polling a cada 100 ms (keep-alive desligado)",
+        "operation": "GET /exams/:id a cada 100 ms",
+        "target": "api-styles-lab-latency-websocket:3030",
+        "durationMetric": "discovery_delay",
+        "p50": {
+          "repetitions": 5,
+          "median": 101,
+          "min": 101,
+          "max": 101,
+          "spread": 0,
+          "samples": [
+            101,
+            101,
+            101,
+            101,
+            101
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 102,
+          "min": 102,
+          "max": 102.8,
+          "spread": 0.8,
+          "samples": [
+            102,
+            102,
+            102.8,
+            102,
+            102
+          ]
+        },
+        "checks": {
+          "names": [
+            "baseline poll sees requested",
+            "polling discovered collected",
+            "transition requested->collected accepted"
+          ],
+          "passesPerRepetition": [
+            150,
+            150,
+            150,
+            150,
+            150
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "discovery_delay{phase:warmup}": 5,
+          "discovery_delay{phase:measure}": 45,
+          "http_reqs{phase:warmup,role:transition}": 5,
+          "http_reqs{phase:measure,role:transition}": 45,
+          "http_reqs{phase:warmup,role:baseline}": 5,
+          "http_reqs{phase:measure,role:baseline}": 45
+        },
+        "extraReadings": {
+          "pollPeriodMedian": {
+            "repetitions": 5,
+            "median": 101,
+            "min": 101,
+            "max": 101,
+            "spread": 0,
+            "samples": [
+              101,
+              101,
+              101,
+              101,
+              101
+            ]
+          },
+          "pollsUntilDiscoveryMedian": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollsUntilDiscoveryMax": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollConnectingMedian": {
+            "repetitions": 5,
+            "median": 0.244,
+            "min": 0.24,
+            "max": 0.257,
+            "spread": 0.017,
+            "samples": [
+              0.257,
+              0.24,
+              0.244,
+              0.246,
+              0.244
+            ]
+          },
+          "pollRequests": {
+            "repetitions": 5,
+            "median": 45,
+            "min": 45,
+            "max": 45,
+            "spread": 0,
+            "samples": [
+              45,
+              45,
+              45,
+              45,
+              45
+            ]
+          },
+          "transitionRequestMedian": {
+            "repetitions": 5,
+            "median": 0.684,
+            "min": 0.656,
+            "max": 0.718,
+            "spread": 0.063,
+            "samples": [
+              0.684,
+              0.656,
+              0.718,
+              0.705,
+              0.657
+            ]
+          }
+        }
+      },
+      "polling-250ms-keepalive-on": {
+        "label": "polling a cada 250 ms (keep-alive ligado)",
+        "operation": "GET /exams/:id a cada 250 ms",
+        "target": "api-styles-lab-latency-websocket:3030",
+        "durationMetric": "discovery_delay",
+        "p50": {
+          "repetitions": 5,
+          "median": 251,
+          "min": 251,
+          "max": 251,
+          "spread": 0,
+          "samples": [
+            251,
+            251,
+            251,
+            251,
+            251
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 252,
+          "min": 252,
+          "max": 253,
+          "spread": 1,
+          "samples": [
+            252,
+            252,
+            252,
+            252,
+            253
+          ]
+        },
+        "checks": {
+          "names": [
+            "baseline poll sees requested",
+            "polling discovered collected",
+            "transition requested->collected accepted"
+          ],
+          "passesPerRepetition": [
+            150,
+            150,
+            150,
+            150,
+            150
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "discovery_delay{phase:warmup}": 5,
+          "discovery_delay{phase:measure}": 45,
+          "http_reqs{phase:warmup,role:transition}": 5,
+          "http_reqs{phase:measure,role:transition}": 45,
+          "http_reqs{phase:warmup,role:baseline}": 5,
+          "http_reqs{phase:measure,role:baseline}": 45
+        },
+        "extraReadings": {
+          "pollPeriodMedian": {
+            "repetitions": 5,
+            "median": 251,
+            "min": 251,
+            "max": 251,
+            "spread": 0,
+            "samples": [
+              251,
+              251,
+              251,
+              251,
+              251
+            ]
+          },
+          "pollsUntilDiscoveryMedian": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollsUntilDiscoveryMax": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollConnectingMedian": {
+            "repetitions": 5,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "spread": 0,
+            "samples": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "pollRequests": {
+            "repetitions": 5,
+            "median": 45,
+            "min": 45,
+            "max": 45,
+            "spread": 0,
+            "samples": [
+              45,
+              45,
+              45,
+              45,
+              45
+            ]
+          },
+          "transitionRequestMedian": {
+            "repetitions": 5,
+            "median": 0.695,
+            "min": 0.6,
+            "max": 0.761,
+            "spread": 0.161,
+            "samples": [
+              0.677,
+              0.695,
+              0.6,
+              0.714,
+              0.761
+            ]
+          }
+        }
+      },
+      "polling-250ms-keepalive-off": {
+        "label": "polling a cada 250 ms (keep-alive desligado)",
+        "operation": "GET /exams/:id a cada 250 ms",
+        "target": "api-styles-lab-latency-websocket:3030",
+        "durationMetric": "discovery_delay",
+        "p50": {
+          "repetitions": 5,
+          "median": 251,
+          "min": 251,
+          "max": 251,
+          "spread": 0,
+          "samples": [
+            251,
+            251,
+            251,
+            251,
+            251
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 252.8,
+          "min": 252,
+          "max": 252.8,
+          "spread": 0.8,
+          "samples": [
+            252.8,
+            252,
+            252.8,
+            252,
+            252.8
+          ]
+        },
+        "checks": {
+          "names": [
+            "baseline poll sees requested",
+            "polling discovered collected",
+            "transition requested->collected accepted"
+          ],
+          "passesPerRepetition": [
+            150,
+            150,
+            150,
+            150,
+            150
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "discovery_delay{phase:warmup}": 5,
+          "discovery_delay{phase:measure}": 45,
+          "http_reqs{phase:warmup,role:transition}": 5,
+          "http_reqs{phase:measure,role:transition}": 45,
+          "http_reqs{phase:warmup,role:baseline}": 5,
+          "http_reqs{phase:measure,role:baseline}": 45
+        },
+        "extraReadings": {
+          "pollPeriodMedian": {
+            "repetitions": 5,
+            "median": 251,
+            "min": 250,
+            "max": 251,
+            "spread": 1,
+            "samples": [
+              251,
+              250,
+              251,
+              251,
+              251
+            ]
+          },
+          "pollsUntilDiscoveryMedian": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollsUntilDiscoveryMax": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollConnectingMedian": {
+            "repetitions": 5,
+            "median": 0.249,
+            "min": 0.245,
+            "max": 0.253,
+            "spread": 0.008,
+            "samples": [
+              0.253,
+              0.253,
+              0.248,
+              0.245,
+              0.249
+            ]
+          },
+          "pollRequests": {
+            "repetitions": 5,
+            "median": 45,
+            "min": 45,
+            "max": 45,
+            "spread": 0,
+            "samples": [
+              45,
+              45,
+              45,
+              45,
+              45
+            ]
+          },
+          "transitionRequestMedian": {
+            "repetitions": 5,
+            "median": 0.668,
+            "min": 0.635,
+            "max": 0.73,
+            "spread": 0.095,
+            "samples": [
+              0.718,
+              0.73,
+              0.635,
+              0.668,
+              0.661
+            ]
+          }
+        }
+      },
+      "polling-500ms-keepalive-on": {
+        "label": "polling a cada 500 ms (keep-alive ligado)",
+        "operation": "GET /exams/:id a cada 500 ms",
+        "target": "api-styles-lab-latency-websocket:3030",
+        "durationMetric": "discovery_delay",
+        "p50": {
+          "repetitions": 5,
+          "median": 501,
+          "min": 501,
+          "max": 501,
+          "spread": 0,
+          "samples": [
+            501,
+            501,
+            501,
+            501,
+            501
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 502,
+          "min": 502,
+          "max": 503,
+          "spread": 1,
+          "samples": [
+            502,
+            502.8,
+            503,
+            502,
+            502
+          ]
+        },
+        "checks": {
+          "names": [
+            "baseline poll sees requested",
+            "polling discovered collected",
+            "transition requested->collected accepted"
+          ],
+          "passesPerRepetition": [
+            150,
+            150,
+            150,
+            150,
+            150
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "discovery_delay{phase:warmup}": 5,
+          "discovery_delay{phase:measure}": 45,
+          "http_reqs{phase:warmup,role:transition}": 5,
+          "http_reqs{phase:measure,role:transition}": 45,
+          "http_reqs{phase:warmup,role:baseline}": 5,
+          "http_reqs{phase:measure,role:baseline}": 45
+        },
+        "extraReadings": {
+          "pollPeriodMedian": {
+            "repetitions": 5,
+            "median": 501,
+            "min": 500,
+            "max": 501,
+            "spread": 1,
+            "samples": [
+              501,
+              501,
+              501,
+              501,
+              500
+            ]
+          },
+          "pollsUntilDiscoveryMedian": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollsUntilDiscoveryMax": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollConnectingMedian": {
+            "repetitions": 5,
+            "median": 0,
+            "min": 0,
+            "max": 0,
+            "spread": 0,
+            "samples": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "pollRequests": {
+            "repetitions": 5,
+            "median": 45,
+            "min": 45,
+            "max": 45,
+            "spread": 0,
+            "samples": [
+              45,
+              45,
+              45,
+              45,
+              45
+            ]
+          },
+          "transitionRequestMedian": {
+            "repetitions": 5,
+            "median": 0.615,
+            "min": 0.581,
+            "max": 0.664,
+            "spread": 0.084,
+            "samples": [
+              0.625,
+              0.594,
+              0.615,
+              0.664,
+              0.581
+            ]
+          }
+        }
+      },
+      "polling-500ms-keepalive-off": {
+        "label": "polling a cada 500 ms (keep-alive desligado)",
+        "operation": "GET /exams/:id a cada 500 ms",
+        "target": "api-styles-lab-latency-websocket:3030",
+        "durationMetric": "discovery_delay",
+        "p50": {
+          "repetitions": 5,
+          "median": 501,
+          "min": 501,
+          "max": 501,
+          "spread": 0,
+          "samples": [
+            501,
+            501,
+            501,
+            501,
+            501
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 502,
+          "min": 502,
+          "max": 502,
+          "spread": 0,
+          "samples": [
+            502,
+            502,
+            502,
+            502,
+            502
+          ]
+        },
+        "checks": {
+          "names": [
+            "baseline poll sees requested",
+            "polling discovered collected",
+            "transition requested->collected accepted"
+          ],
+          "passesPerRepetition": [
+            150,
+            150,
+            150,
+            150,
+            150
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pinnedCounters": {
+          "discovery_delay{phase:warmup}": 5,
+          "discovery_delay{phase:measure}": 45,
+          "http_reqs{phase:warmup,role:transition}": 5,
+          "http_reqs{phase:measure,role:transition}": 45,
+          "http_reqs{phase:warmup,role:baseline}": 5,
+          "http_reqs{phase:measure,role:baseline}": 45
+        },
+        "extraReadings": {
+          "pollPeriodMedian": {
+            "repetitions": 5,
+            "median": 501,
+            "min": 501,
+            "max": 501,
+            "spread": 0,
+            "samples": [
+              501,
+              501,
+              501,
+              501,
+              501
+            ]
+          },
+          "pollsUntilDiscoveryMedian": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollsUntilDiscoveryMax": {
+            "repetitions": 5,
+            "median": 1,
+            "min": 1,
+            "max": 1,
+            "spread": 0,
+            "samples": [
+              1,
+              1,
+              1,
+              1,
+              1
+            ]
+          },
+          "pollConnectingMedian": {
+            "repetitions": 5,
+            "median": 0.255,
+            "min": 0.255,
+            "max": 0.258,
+            "spread": 0.003,
+            "samples": [
+              0.255,
+              0.258,
+              0.257,
+              0.255,
+              0.255
+            ]
+          },
+          "pollRequests": {
+            "repetitions": 5,
+            "median": 45,
+            "min": 45,
+            "max": 45,
+            "spread": 0,
+            "samples": [
+              45,
+              45,
+              45,
+              45,
+              45
+            ]
+          },
+          "transitionRequestMedian": {
+            "repetitions": 5,
+            "median": 0.612,
+            "min": 0.595,
+            "max": 0.641,
+            "spread": 0.046,
+            "samples": [
+              0.622,
+              0.612,
+              0.595,
+              0.607,
+              0.641
+            ]
+          }
+        }
+      }
+    },
+    "comparisons": [
+      {
+        "statistic": "p50",
+        "a": "push por WebSocket",
+        "b": "polling a cada 50 ms (keep-alive ligado)",
+        "medianA": 1,
+        "medianB": 51,
+        "medianDifference": 50,
+        "spreadA": 0,
+        "spreadB": 1,
+        "largestSpread": 1,
+        "indistinguishable": false,
+        "lower": "push por WebSocket",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "push por WebSocket ficou abaixo de polling a cada 50 ms (keep-alive ligado) nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (50,000 ms) não é menor que a maior dispersão entre as repetições (1,000 ms)."
+      },
+      {
+        "statistic": "p50",
+        "a": "push por WebSocket",
+        "b": "polling a cada 100 ms (keep-alive ligado)",
+        "medianA": 1,
+        "medianB": 101,
+        "medianDifference": 100,
+        "spreadA": 0,
+        "spreadB": 0,
+        "largestSpread": 0,
+        "indistinguishable": false,
+        "lower": "push por WebSocket",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "push por WebSocket ficou abaixo de polling a cada 100 ms (keep-alive ligado) nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (100,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms)."
+      },
+      {
+        "statistic": "p50",
+        "a": "push por WebSocket",
+        "b": "polling a cada 250 ms (keep-alive ligado)",
+        "medianA": 1,
+        "medianB": 251,
+        "medianDifference": 250,
+        "spreadA": 0,
+        "spreadB": 0,
+        "largestSpread": 0,
+        "indistinguishable": false,
+        "lower": "push por WebSocket",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "push por WebSocket ficou abaixo de polling a cada 250 ms (keep-alive ligado) nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (250,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms)."
+      },
+      {
+        "statistic": "p50",
+        "a": "push por WebSocket",
+        "b": "polling a cada 500 ms (keep-alive ligado)",
+        "medianA": 1,
+        "medianB": 501,
+        "medianDifference": 500,
+        "spreadA": 0,
+        "spreadB": 0,
+        "largestSpread": 0,
+        "indistinguishable": false,
+        "lower": "push por WebSocket",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "push por WebSocket ficou abaixo de polling a cada 500 ms (keep-alive ligado) nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (500,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms)."
+      },
+      {
+        "statistic": "p50",
+        "a": "polling a cada 50 ms (keep-alive ligado)",
+        "b": "polling a cada 50 ms (keep-alive desligado)",
+        "medianA": 51,
+        "medianB": 51,
+        "medianDifference": 0,
+        "spreadA": 1,
+        "spreadB": 0,
+        "largestSpread": 1,
         "indistinguishable": true,
         "lower": null,
         "repetitions": 5,
         "repetitionsWhereALower": 1,
-        "repetitionsWhereBLower": 4,
-        "claim": "gRPC e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (0,520 ms) não supera a maior dispersão entre as repetições (2,947 ms). gRPC ficou abaixo em 1 de 5 repetições."
+        "repetitionsWhereBLower": 0,
+        "claim": "polling a cada 50 ms (keep-alive ligado) e polling a cada 50 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 50 ms (keep-alive ligado) ficou abaixo em 1 de 5 repetições."
+      },
+      {
+        "statistic": "p50",
+        "a": "polling a cada 100 ms (keep-alive ligado)",
+        "b": "polling a cada 100 ms (keep-alive desligado)",
+        "medianA": 101,
+        "medianB": 101,
+        "medianDifference": 0,
+        "spreadA": 0,
+        "spreadB": 0,
+        "largestSpread": 0,
+        "indistinguishable": true,
+        "lower": null,
+        "repetitions": 5,
+        "repetitionsWhereALower": 0,
+        "repetitionsWhereBLower": 0,
+        "claim": "polling a cada 100 ms (keep-alive ligado) e polling a cada 100 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,000 ms). polling a cada 100 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições."
+      },
+      {
+        "statistic": "p50",
+        "a": "polling a cada 250 ms (keep-alive ligado)",
+        "b": "polling a cada 250 ms (keep-alive desligado)",
+        "medianA": 251,
+        "medianB": 251,
+        "medianDifference": 0,
+        "spreadA": 0,
+        "spreadB": 0,
+        "largestSpread": 0,
+        "indistinguishable": true,
+        "lower": null,
+        "repetitions": 5,
+        "repetitionsWhereALower": 0,
+        "repetitionsWhereBLower": 0,
+        "claim": "polling a cada 250 ms (keep-alive ligado) e polling a cada 250 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,000 ms). polling a cada 250 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições."
+      },
+      {
+        "statistic": "p50",
+        "a": "polling a cada 500 ms (keep-alive ligado)",
+        "b": "polling a cada 500 ms (keep-alive desligado)",
+        "medianA": 501,
+        "medianB": 501,
+        "medianDifference": 0,
+        "spreadA": 0,
+        "spreadB": 0,
+        "largestSpread": 0,
+        "indistinguishable": true,
+        "lower": null,
+        "repetitions": 5,
+        "repetitionsWhereALower": 0,
+        "repetitionsWhereBLower": 0,
+        "claim": "polling a cada 500 ms (keep-alive ligado) e polling a cada 500 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,000 ms). polling a cada 500 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições."
+      },
+      {
+        "statistic": "p95",
+        "a": "push por WebSocket",
+        "b": "polling a cada 50 ms (keep-alive ligado)",
+        "medianA": 1,
+        "medianB": 52,
+        "medianDifference": 51,
+        "spreadA": 0,
+        "spreadB": 0,
+        "largestSpread": 0,
+        "indistinguishable": false,
+        "lower": "push por WebSocket",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "push por WebSocket ficou abaixo de polling a cada 50 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (51,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms)."
+      },
+      {
+        "statistic": "p95",
+        "a": "push por WebSocket",
+        "b": "polling a cada 100 ms (keep-alive ligado)",
+        "medianA": 1,
+        "medianB": 102,
+        "medianDifference": 101,
+        "spreadA": 0,
+        "spreadB": 0,
+        "largestSpread": 0,
+        "indistinguishable": false,
+        "lower": "push por WebSocket",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "push por WebSocket ficou abaixo de polling a cada 100 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (101,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms)."
+      },
+      {
+        "statistic": "p95",
+        "a": "push por WebSocket",
+        "b": "polling a cada 250 ms (keep-alive ligado)",
+        "medianA": 1,
+        "medianB": 252,
+        "medianDifference": 251,
+        "spreadA": 0,
+        "spreadB": 1,
+        "largestSpread": 1,
+        "indistinguishable": false,
+        "lower": "push por WebSocket",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "push por WebSocket ficou abaixo de polling a cada 250 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (251,000 ms) não é menor que a maior dispersão entre as repetições (1,000 ms)."
+      },
+      {
+        "statistic": "p95",
+        "a": "push por WebSocket",
+        "b": "polling a cada 500 ms (keep-alive ligado)",
+        "medianA": 1,
+        "medianB": 502,
+        "medianDifference": 501,
+        "spreadA": 0,
+        "spreadB": 1,
+        "largestSpread": 1,
+        "indistinguishable": false,
+        "lower": "push por WebSocket",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "push por WebSocket ficou abaixo de polling a cada 500 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (501,000 ms) não é menor que a maior dispersão entre as repetições (1,000 ms)."
+      },
+      {
+        "statistic": "p95",
+        "a": "polling a cada 50 ms (keep-alive ligado)",
+        "b": "polling a cada 50 ms (keep-alive desligado)",
+        "medianA": 52,
+        "medianB": 52,
+        "medianDifference": 0,
+        "spreadA": 0,
+        "spreadB": 0.2,
+        "largestSpread": 0.2,
+        "indistinguishable": true,
+        "lower": null,
+        "repetitions": 5,
+        "repetitionsWhereALower": 0,
+        "repetitionsWhereBLower": 1,
+        "claim": "polling a cada 50 ms (keep-alive ligado) e polling a cada 50 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,200 ms). polling a cada 50 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições."
+      },
+      {
+        "statistic": "p95",
+        "a": "polling a cada 100 ms (keep-alive ligado)",
+        "b": "polling a cada 100 ms (keep-alive desligado)",
+        "medianA": 102,
+        "medianB": 102,
+        "medianDifference": 0,
+        "spreadA": 0,
+        "spreadB": 0.8,
+        "largestSpread": 0.8,
+        "indistinguishable": true,
+        "lower": null,
+        "repetitions": 5,
+        "repetitionsWhereALower": 1,
+        "repetitionsWhereBLower": 0,
+        "claim": "polling a cada 100 ms (keep-alive ligado) e polling a cada 100 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,800 ms). polling a cada 100 ms (keep-alive ligado) ficou abaixo em 1 de 5 repetições."
+      },
+      {
+        "statistic": "p95",
+        "a": "polling a cada 250 ms (keep-alive ligado)",
+        "b": "polling a cada 250 ms (keep-alive desligado)",
+        "medianA": 252,
+        "medianB": 252.8,
+        "medianDifference": 0.8,
+        "spreadA": 1,
+        "spreadB": 0.8,
+        "largestSpread": 1,
+        "indistinguishable": true,
+        "lower": null,
+        "repetitions": 5,
+        "repetitionsWhereALower": 2,
+        "repetitionsWhereBLower": 1,
+        "claim": "polling a cada 250 ms (keep-alive ligado) e polling a cada 250 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,800 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 250 ms (keep-alive ligado) ficou abaixo em 2 de 5 repetições."
+      },
+      {
+        "statistic": "p95",
+        "a": "polling a cada 500 ms (keep-alive ligado)",
+        "b": "polling a cada 500 ms (keep-alive desligado)",
+        "medianA": 502,
+        "medianB": 502,
+        "medianDifference": 0,
+        "spreadA": 1,
+        "spreadB": 0,
+        "largestSpread": 1,
+        "indistinguishable": true,
+        "lower": null,
+        "repetitions": 5,
+        "repetitionsWhereALower": 0,
+        "repetitionsWhereBLower": 2,
+        "claim": "polling a cada 500 ms (keep-alive ligado) e polling a cada 500 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 500 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições."
       }
     ],
-    "comparisonsNote": "Pares, e nao um ranking. A relacao \"indistinguivel\" NAO e transitiva: A ~ B e B ~ C nao implicam A ~ C, e uma ordenacao total dos tres estilos esconderia exatamente isso. Cada frase em `claim` sai de aggregate.ts e e a mesma que o README cita palavra por palavra — aggregate.spec.ts falha se divergirem.",
+    "comparisonsNote": "Pares, e nao um ranking. A relacao \"indistinguivel\" NAO e transitiva: A ~ B e B ~ C nao implicam A ~ C, e uma ordenacao total dos estilos esconderia exatamente isso. Cada frase em `claim` sai de aggregate.ts e e a mesma que o README cita palavra por palavra — aggregate.spec.ts falha se divergirem.",
     "notApplicable": {
-      "websocket": "O cenario A NAO SE APLICA ao WebSocket, e inventar um equivalente forcado mediria outra coisa com o nome certo. \"Ler um exame\" e uma pergunta com resposta; o canal da porta 3030 nao responde perguntas — ele empurra transicoes de estado para quem assinou (ver 04-websocket/protocol.ts: as unicas mensagens de cliente sao `subscribe` e `unsubscribe`). Simular um read-one por cima dele exigiria inventar uma mensagem de requisicao que o protocolo nao tem, e o numero resultante mediria a invencao, nao o estilo. O que o WebSocket tem e o cenario D, ja medido em ciclos em benchmark/notification/ e a ser medido em tempo na Task 3 deste plano."
+      "grpc": "O cenario D NAO SE APLICA ao gRPC como este repositorio o implementa. O exams.proto declara tres RPCs unarias e nenhum `stream`; nao ha como um cliente gRPC ser notificado aqui sem que o contrato ganhe um server-streaming que ele nao tem. Medir polling sobre GetExam mediria polling, que ja esta medido do lado REST."
     }
   }
 }

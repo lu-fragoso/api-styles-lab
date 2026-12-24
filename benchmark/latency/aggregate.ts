@@ -239,11 +239,24 @@ export function renderComparisonClaim(
 
   const wins = lower === a ? repetitionsWhereALower : repetitionsWhereBLower
   const higher = lower === a ? b : a
+  // "NÃO É MENOR QUE", e não "supera", e a diferença não é estilística.
+  //
+  // A regra é `diferença < dispersão`; este ramo é a NEGAÇÃO dela, que inclui
+  // a igualdade. No limite — diferença exatamente igual à dispersão — "supera"
+  // é simplesmente falso, e a frase publicada passaria a afirmar que
+  // `0,800 ms` supera `0,800 ms`.
+  //
+  // Isso não é hipotético: o cenário D mede com `Date.now()`, de resolução de
+  // 1 ms, então as amostras são números inteiros ou frações curtas e o limite
+  // é alcançado com frequência — a primeira execução dos quatro cenários
+  // produziu exatamente um par ali. Com esta redação, o leitor consegue
+  // RECALCULAR o veredito a partir dos dois números impressos; com "supera",
+  // não conseguiria, porque os dois números impressos eram iguais.
   return (
     `${lower} ficou abaixo de ${higher} nesta bancada em ${statistic}, ` +
     `em ${wins} de ${repetitions} repetições: a diferença de medianas ` +
-    `(${formatMs(medianDifference)}) supera a maior dispersão entre as ` +
-    `repetições (${formatMs(largestSpread)}).`
+    `(${formatMs(medianDifference)}) não é menor que a maior dispersão entre ` +
+    `as repetições (${formatMs(largestSpread)}).`
   )
 }
 

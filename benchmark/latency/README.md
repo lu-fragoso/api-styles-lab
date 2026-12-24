@@ -1,7 +1,8 @@
-# Medição de latência — cenário A, ler um exame
+# Medição de latência — os quatro cenários, em tempo
 
-> **Estado:** só o **cenário A** está publicado. B (listar 50), C (visão
-> composta) e D (notificação em tempo) são as tasks seguintes do plano.
+> **Estado:** os quatro cenários estão publicados. A Task 4 do plano ainda
+> deve inverter a ordem deste arquivo (ressalvas antes de tudo), fechar o
+> README raiz e escrever o `docs/adr-001`.
 
 ## Leia isto antes de qualquer número
 
@@ -13,9 +14,9 @@ host. O trabalho por requisição é desprezível: achar um objeto num `Map` e
 serializá-lo. Então o que o relógio está contando é, em boa parte, **overhead
 de framework e de loopback**, não "o protocolo".
 
-Isso não torna a medição inútil. O cenário A existe exatamente para expor
+Isso não torna a medição inútil. Os cenários existem exatamente para expor
 overhead puro de protocolo — serialização, parsing, o custo do HTTP/2 contra
-o HTTP/1.1, o custo de resolver um grafo GraphQL — e é isso que ela mede. É
+o HTTP/1.1, o custo de resolver um grafo GraphQL — e é isso que eles medem. É
 uma pergunta legítima e respondível aqui.
 
 O que **não** é respondível aqui:
@@ -25,12 +26,66 @@ O que **não** é respondível aqui:
   números para um sistema real vai errar.
 - **Nada sobre rede.** Sem RTT, a vantagem de uma ida e volta contra cinco
   — medida em [`benchmark/roundtrips/`](../roundtrips/README.md) — fica
-  **invisível** aqui. Aquela medição de contagem é mais informativa sobre
-  rede do que esta de tempo, e as duas precisam ser lidas juntas.
-- **Nada sobre concorrência alta.** São 10 usuários virtuais, não mil.
+  **invisível** aqui. É exatamente o que o cenário C publica como achado.
+- **Nada sobre bytes.** O cenário B mede o tempo de listar os mesmos 50
+  exames cujos bytes [`benchmark/payload/`](../payload/README.md) contou, e o
+  resultado é a evidência de que aquela medição enxerga uma dimensão que esta
+  não enxerga.
+- **Nada sobre concorrência alta.** São 10 usuários virtuais nos cenários A,
+  B e C, e **um** no D. Não mil.
 - **Nada sobre outra máquina.** O bloco `environment` do `results.json`
   existe para isso: dois números deste arquivo medidos em máquinas
   diferentes não são comparáveis, e o arquivo diz isso no próprio topo.
+
+## Os quatro cenários, e o que cada um acrescenta
+
+| Cenário | Operação | Estilos | Já medido em… | O que este acrescenta |
+|---|---|---|---|---|
+| **A** | ler um exame | REST nível 2, gRPC, GraphQL | — | overhead puro de protocolo |
+| **B** | listar 50 exames | REST nível 2, gRPC, GraphQL | `benchmark/payload/`, em **bytes** | se os bytes aparecem no relógio |
+| **C** | montar a visão composta | REST nível 2, GraphQL | `benchmark/roundtrips/`, em **requisições** | o que sobra de 5-contra-1 sem RTT |
+| **D** | descobrir uma transição de estado | polling REST × push WebSocket | `benchmark/notification/`, em **ciclos** | quanto tempo é um ciclo |
+
+Os três cenários da coluna "já medido em" não repetem aquelas medições: eles
+**citam** e acrescentam a dimensão que faltava. É por isso que a próxima seção
+existe.
+
+## B, C e D medem os MESMOS dados dos outros três benchmarks
+
+Se "os mesmos 50 exames" ou "a mesma visão composta" deixarem de ser os
+mesmos, os dois artefatos passam a falar de coisas diferentes com as mesmas
+palavras, e quem os cruzar vai errar. Duas disciplinas, as duas implementadas:
+
+**1. Os parâmetros são LIDOS do artefato irmão, não reescritos aqui.** Os 50
+ids do cenário B saem de `benchmark/payload/results.json`; o exame, o
+paciente, os três exames anteriores e **a consulta GraphQL palavra por
+palavra** saem de `benchmark/roundtrips/results.json`; a transição do cenário
+D sai de `benchmark/notification/results.json`. Nada disso está escrito duas
+vezes neste repositório — uma consulta reescrita é a forma mais fácil de medir
+outra visão com o mesmo nome.
+
+**2. O que os serviços respondem HOJE é conferido contra o que aqueles
+artefatos publicaram, e a medição é recusada se divergirem.** É o mesmo
+dispositivo de `assertSameComposedView` em `benchmark/roundtrips/measure.ts`,
+do lado do relógio. As guardas moram em
+[`same-data.ts`](./same-data.ts), são funções puras e
+[`same-data.spec.ts`](./same-data.spec.ts) as testa sobre dados fixos, sem
+subir serviço nenhum:
+
+| Guarda | O que ela recusa | Campo no artefato |
+|---|---|---|
+| `assertSameListing` | os três serviços devolvendo qualquer lista que não seja, **item a item e na ordem**, a de `benchmark/payload/` | `scenarioB.sameDataGuard` |
+| `assertSameComposedView` | os dois lados enxergando uma visão diferente da publicada — inclusive os três exames anteriores **na ordem errada** | `scenarioC.sameDataGuard` |
+| `assertSameRestRoundtrip` | o lado REST precisando de um número diferente de requisições | `scenarioC.sameDataGuard.restRequests` |
+| `assertSameTransition` | um lote que não comece no mesmo exame, não esteja no mesmo status de origem, ou não tenha um exame por iteração | `scenarioD.sameDataGuard` |
+| `assertPoolDrained` | uma execução do cenário D que não aplicou todas as transições que disse ter aplicado | pós-condição, lida do serviço |
+
+Comparar só o **tamanho** da lista deixaria passar outros 50 exames; comparar
+os três exames anteriores como conjunto deixaria passar a ordem invertida — e
+a ordem invertida é o defeito concreto deste domínio, porque
+`ExamRepository.list` corta em ordem de inserção enquanto `Exam.previousExams`
+ordena por `requestedAt` decrescente. Os dois casos têm teste, e os dois ficam
+vermelhos se a guarda for afrouxada.
 
 ## Por que este `results.json` não tem guarda de CI
 
@@ -55,13 +110,15 @@ lugar dele, cinco dispositivos, todos implementados:
 | Ambiente gravado no artefato | `run.ts`, `environment` |
 
 E um sexto, que é o que fecha o laço: **`aggregate.spec.ts` lê este README e
-o `results.json` publicado e falha se eles divergirem.** Cada frase da seção
+o `results.json` publicado e falha se eles divergirem.** Cada frase das seções
 "O que esta bancada separou" abaixo é gerada por `renderComparisonClaim` a
 partir dos campos numéricos do artefato; o teste recalcula a frase e exige
-encontrá-la aqui, palavra por palavra. Afirmar diferença onde a regra diz
-indistinguível deixa de ser questão de disciplina e passa a ser teste
-vermelho. O mesmo teste varre este arquivo recusando afirmação cardinal
-(percentual ou fator de velocidade).
+encontrá-la aqui, palavra por palavra — **nos quatro cenários**, descobertos
+pela chave do artefato e não por uma lista escrita no teste. Um cenário
+acrescentado sem a prosa correspondente fica vermelho. O mesmo teste varre
+este arquivo recusando afirmação cardinal (percentual ou fator de
+velocidade), confere que todo `spread` publicado é mesmo `max - min`, e que
+nenhuma contagem ordinal foi derivada da outra.
 
 A medição não reproduz; **a agregação reproduz**, e é ela que está testada.
 `aggregate.spec.ts` roda sobre dados fixos, sem subir serviço nenhum — é a
@@ -71,7 +128,7 @@ separado.
 ## A promessa de "uso de CPU" foi retirada, e este é o motivo
 
 A §4.4 do spec e a linha de métricas do README raiz prometiam **uso de CPU,
-com k6**. A promessa saiu nesta task, dos dois lugares. Quatro razões, e a
+com k6**. A promessa saiu na Task 1, dos dois lugares. Quatro razões, e a
 quarta é a que decide:
 
 1. **O k6 mede o cliente, não o servidor.** Ele não tem acesso ao processo
@@ -80,11 +137,9 @@ quarta é a que decide:
    instrumentado nos sete serviços) — e este plano é explícito em não
    acrescentar código de produção nenhum.
 3. **O caminho sem instrumentar (`docker stats`) mediria outra coisa.** Uma
-   repetição deste cenário leva poucos segundos, dos quais a carga ocupa uma
-   fração; uma amostragem de intervalo fixo por cima disso seria dominada
-   pelo tempo ocioso e pelo alinhamento da janela de amostragem. Para um
-   número utilizável seria preciso um perfil de carga sustentada — ou seja,
-   outro benchmark, não o cenário A.
+   repetição leva poucos segundos, dos quais a carga ocupa uma fração; uma
+   amostragem de intervalo fixo por cima disso seria dominada pelo tempo
+   ocioso e pelo alinhamento da janela de amostragem.
 4. **E mesmo medida, ela responderia à pergunta errada.** Seria CPU de
    NestJS e do V8, não CPU de protocolo — o mesmo overhead de framework que
    já domina a latência aqui. Um número que responde a uma pergunta
@@ -95,21 +150,24 @@ nenhum arquivo produz. Foi exatamente o defeito corrigido em
 `hospital-integration` em 24/12, e medir mal para manter a linha de pé seria
 o mesmo defeito com um número grudado nele.
 
-## O cenário A não se aplica ao WebSocket
+## O que não se aplica, declarado em vez de improvisado
 
-Os três estilos medidos são REST nível 2, gRPC e GraphQL. O WebSocket **fica
-de fora, declaradamente**, e não por esquecimento.
+Três ausências, e nenhuma delas é esquecimento. O campo `notApplicable` de
+cada cenário no `results.json` diz a mesma coisa:
 
-"Ler um exame" é uma pergunta com resposta. O canal da porta 3030 não
-responde perguntas: ele empurra transições de estado para quem assinou. As
-únicas mensagens que um cliente pode mandar são `subscribe` e `unsubscribe`
-(`04-websocket/protocol.ts`). Montar um "read one" por cima dele exigiria
-inventar uma mensagem de requisição que o protocolo não tem — e o número
-resultante mediria a invenção, não o estilo.
-
-O que o WebSocket tem é o **cenário D**, já medido em ciclos em
-[`benchmark/notification/`](../notification/README.md) e a ser medido em
-tempo na Task 3 deste plano.
+- **WebSocket não tem cenário A nem B.** "Ler um exame" e "listar 50 exames"
+  são perguntas com resposta; o canal da porta 3030 não responde perguntas —
+  ele empurra transições para quem assinou, e as únicas mensagens de cliente
+  são `subscribe` e `unsubscribe` (`04-websocket/protocol.ts`). Montar um
+  read-one por cima dele exigiria inventar uma mensagem de requisição que o
+  protocolo não tem, e o número mediria a invenção. O que o WebSocket tem é o
+  cenário D.
+- **gRPC não tem cenário C.** A visão composta precisa de paciente e de
+  médico, e o `exams.proto` tem `ExamsService` e mais nada — não há
+  `PatientsService` nem `PractitionersService`.
+- **gRPC não tem cenário D.** O `.proto` declara três RPCs unárias e nenhum
+  `stream`. Medir polling sobre `GetExam` mediria polling, que já está medido
+  do lado REST.
 
 ## Método
 
@@ -143,226 +201,662 @@ container que o compose criou. Escrever `api-styles-lab_default` à mão
 funcionaria até alguém rodar o compose com `-p` e a medição passar a falar
 com o nada.
 
+**O serviço do cenário D é a exceção, e ela está gravada em
+`environment.websocketServiceNote`.** Ele sobe com `docker compose run` em vez
+de `docker compose up`, **sem publicar porta no host**, e é **reiniciado antes
+de cada uma das 45 execuções de k6** do cenário. O motivo é o domínio, não a
+conveniência: a tabela `TRANSITIONS` (`01-rest/nivel-3/hateoas.ts`) é
+unidirecional, um exame aceita `requested → collected` uma vez e nunca mais, e
+o seed tem exatamente 50 exames em `requested`. Um processo novo devolve os 50;
+um processo que ocupa porta do host não pode ser reiniciado 45 vezes sem
+disputar a porta com qualquer outra coisa ligada nela. O alvo continua sendo
+um nome resolvido pela rede do compose — o caminho medido não muda.
+
 ### Nada é medido antes de o serviço responder de verdade
 
 Duas sondagens por estilo, as duas por **tentativa-até-responder** — nenhuma
 por espera de tempo fixo:
 
 1. **Do host, pela porta publicada.** Prova que o processo está de pé e que
-   devolve `EXM-00001` no corpo. O id conferido é o que o serviço
-   **devolveu**, não o que foi pedido.
-2. **Pela rede do compose.** Um container k6 de 1 VU falando com o nome do
-   serviço — exatamente o caminho que vai ser medido. A primeira sondagem
-   prova que o servidor existe; esta prova que o k6 chega nele.
+   devolve o corpo certo: o exame no cenário A, os 50 ids no B, a visão
+   composta inteira no C. O que é conferido é o que o serviço **devolveu**,
+   não o que foi pedido — e é essa mesma resposta que alimenta as guardas de
+   mesmos dados.
+2. **Pela rede do compose.** Um container k6 de 1 VU rodando o **mesmo
+   script** do cenário contra o nome do serviço — exatamente o caminho que vai
+   ser medido. A primeira sondagem prova que o servidor existe; esta prova que
+   o k6 chega nele e recebe o corpo certo.
 
-As requisições gastas sondando estão contadas em
-`scenarioA.warmup.requestsSpentProbingReadiness`. Elas chegaram ao servidor
-antes da medição, então estão declaradas.
+As iterações gastas na segunda sondagem estão contadas em
+`<cenário>.networkProbe.iterationsSpentProbing`. São **iterações**, lidas do
+contador `iterations` do k6, e não verificações: uma iteração faz duas ou três
+verificações em todos os cenários daqui, e um campo chamado "requisições
+gastas sondando" que contasse verificações publicaria o dobro da verdade no
+cenário A. (Era o que o artefato da Task 1 publicava; foi corrigido nesta.)
+
+**O cenário D não faz a segunda sondagem, e isso é declarado.** Lá cada
+iteração **consome** uma transição do lote de 50, e uma sondagem que gastasse
+duas quebraria a pós-condição de que a medição consumiu todas. Ele sonda do
+mesmo jeito — de dentro da rede, num container com a imagem dos serviços —,
+mas com uma leitura que **não muda estado**: `GET /exams?status=requested`,
+que é ao mesmo tempo a prova de prontidão, a prova de que o reinício zerou o
+estado e a entrada da guarda de mesmos dados.
 
 ### Aquecimento explícito, descartado e contado
 
 As primeiras requisições mentem: o V8 do servidor ainda não compilou os
 caminhos quentes, a conexão ainda não existe, o roteador do Nest ainda não
-resolveu a rota. Nos testes de fumaça que validaram o arnês, a fase de
-aquecimento saiu acima da fase medida nos três estilos — mediana maior e
-máximo numa outra ordem de grandeza.
-
-O artefato publica **as contagens** do que foi descartado, não as durações da
-fase de aquecimento, e isso é deliberado: um número publicado aqui seria lido
-como resultado, e o resultado do aquecimento é justamente o que esta medição
-decidiu não usar.
+resolveu a rota.
 
 O aquecimento roda **dentro do mesmo processo k6** da medição — nas primeiras
-20 iterações de cada VU — e é descartado **por tag**: tudo que ele emite
-recebe `phase=warmup`, e o número publicado sai da submétrica
-`{phase:measure}`. Um aquecimento em processo separado não resolveria o
-problema da conexão: a conexão que ele abriu morreria com ele, e a medição
-voltaria a pagar o `connect`.
+iterações de cada VU — e é descartado **por tag**: tudo que ele emite recebe
+`phase=warmup`, e o número publicado sai da submétrica `{phase:measure}`. Um
+aquecimento em processo separado não resolveria o problema da conexão: a
+conexão que ele abriu morreria com ele, e a medição voltaria a pagar o
+`connect`.
 
 **A contagem do descartado é leitura, não eco da configuração.** Ela sai dos
-contadores do próprio k6 (`{phase:warmup}`) e `run.ts` **se recusa a
-publicar** se o contado divergir do pedido — é essa conferência que pegaria
-um redirecionamento, uma retentativa ou um `return` cedo acrescentando ou
-subtraindo requisições. Os números estão em `scenarioA.warmup`.
+contadores do próprio k6 e `run.ts` **se recusa a publicar** se o contado
+divergir do pedido. São três conferências por execução, não uma:
+
+- `iterations{phase:warmup}` tem de bater com `VUs × iterações de aquecimento`;
+- a métrica publicada tem de ter **uma amostra por iteração** em cada fase;
+- cada estilo fixa contadores próprios (`pinnedCounters` no artefato): o lado
+  REST do cenário C emite **cinco** `http_reqs` por iteração e o lado GraphQL
+  uma; o cenário D emite exatamente um `PATCH` por iteração e um número
+  **livre** de perguntas de polling. É essa conferência que pegaria um
+  redirecionamento, uma retentativa ou um `return` cedo.
+
+#### O aquecimento do WebSocket, que a Task 1 deixou em aberto
+
+A Task 1 observou que "as primeiras N iterações de cada VU" não traduz para
+uma conexão WebSocket longeva, que não tem "primeiras N iterações" no mesmo
+sentido.
+
+**A resposta aqui é estrutural, não verbal: a conexão do push é por
+iteração.** Cada iteração abre a conexão, se inscreve, provoca uma transição,
+recebe o evento e fecha. Com isso "as primeiras N iterações" significa para o
+push exatamente o que significa para os estilos HTTP, e o aquecimento é o
+mesmo dispositivo sem exceção escrita para um caso. **E isso não é uma
+afirmação da prosa: `ws_sessions{phase:…}` é um dos contadores fixados do
+estilo `push`** — uma sessão por iteração, lida do k6, conferida antes de
+publicar.
+
+O preço dessa escolha está dito e medido: o push paga a abertura da conexão em
+**toda** iteração. Ele a paga **fora** da janela medida (antes do instante de
+referência), e o que ele paga está publicado em `setupMedian` e
+`wsHandshakeMedian` — que é, numericamente, o que um cliente de conexão
+longeva economizaria. A alternativa (uma conexão por VU, viva pelas 50
+iterações) amortizaria esse custo e tornaria o aquecimento intraduzível;
+trocar um aquecimento declarado por um número um pouco melhor para o push
+seria escolher o resultado.
 
 ### Perfil de carga e ordem das repetições
 
-10 VUs, executor `per-vu-iterations`, 20 iterações de aquecimento e 200 de
-medição por VU — **200 requisições descartadas e 2.000 medidas por
-repetição**, 5 repetições por estilo.
+| Cenário | VUs | Aquecimento/VU | Medição/VU | Amostras por repetição |
+|---|---|---|---|---|
+| A | 10 | 20 | 200 | 2.000 |
+| B | 10 | 20 | 200 | 2.000 |
+| C | 10 | 20 | 200 | 2.000 |
+| D | **1** | 5 | 45 | **45** |
 
 `per-vu-iterations` e não `shared-iterations`: com iterações compartilhadas o
 k6 distribui o trabalho dinamicamente e cada VU faz um número diferente de
 iterações, o que faria o contador de iteração deixar de separar aquecimento
 de medição em todas elas.
 
+**O cenário D roda com UM usuário virtual, e os outros com dez.** O que se
+mede ali é um atraso entre dois eventos de uma mesma linha do tempo, não vazão
+sob concorrência: com vários VUs, cada cliente de push receberia as transições
+de todos os outros (o gateway entrega a quem se inscreveu sem filtro) e o
+número mediria a diafonia entre eles. A dimensão "mais de um cliente" já está
+medida, em contagem, na varredura de clientes de
+[`benchmark/notification/`](../notification/README.md). E **45 amostras por
+repetição não é uma escolha de conforto**: é o teto que o domínio permite —
+50 exames em `requested` no seed, menos as 5 de aquecimento, uma transição por
+iteração.
+
 As repetições são **intercaladas em rodadas**, e a ordem gira a cada rodada
-(`scenarioA.load.rounds`). Duas razões que se somam: a repetição *i* de cada
+(`<cenário>.load.rounds`). Duas razões que se somam: a repetição *i* de cada
 estilo acontece sob a mesma carga de máquina — é isso que torna a contagem
 ordinal par a par honesta —, e nenhum estilo ocupa sempre a mesma posição
 dentro da rodada.
 
 ### O que o relógio conta
 
-| Estilo | Métrica | O que ela inclui |
+| Cenário | Métrica publicada | O que ela inclui |
 |---|---|---|
-| REST nível 2, GraphQL | `http_req_duration` | `sending + waiting + receiving`; **não** inclui `blocked` nem `connecting` |
-| gRPC | `grpc_req_duration` | tempo entre enviar a requisição e receber a resposta |
+| A, B (REST, GraphQL) | `http_req_duration` | `sending + waiting + receiving`; **não** inclui `blocked` nem `connecting` |
+| A, B (gRPC) | `grpc_req_duration` | tempo entre enviar a requisição e receber a resposta |
+| C | `composed_view_duration` | **soma** das durações de protocolo das requisições da iteração — 5 no REST, 1 no GraphQL |
+| D | `discovery_delay` | `descoberta − envio do PATCH`, medido pelo cenário com `Date.now()` |
 
-As duas definições são próximas, **não idênticas**, e as duas excluem o
-estabelecimento de conexão. Os dois lados usam conexão persistente na fase
-medida: o cliente HTTP do k6 reaproveita conexão por VU por padrão, e o
-cliente gRPC conecta uma vez por VU, na primeira iteração — que é de
-aquecimento. O nome da métrica usada em cada estilo está no `results.json`
-(`durationMetric`), porque essa escolha é parte do número.
+As definições de `http_req_duration` e `grpc_req_duration` são próximas, **não
+idênticas**, e as duas excluem o estabelecimento de conexão. Os dois lados
+usam conexão persistente na fase medida. O nome da métrica usada em cada
+estilo está no `results.json` (`durationMetric`), porque essa escolha é parte
+do número.
 
-`iterationDurationP95` entra como leitura **secundária**, e com uma ressalva
-que a desqualifica como manchete: ela inclui o JavaScript do cenário, e o
-cenário HTTP faz `JSON.parse` do corpo em JS enquanto o cenário gRPC recebe a
-mensagem já decodificada pelo Go do k6. Ela é enviesada contra os estilos
-HTTP por um custo que é do cliente de teste, não do servidor. Está publicada
-porque, se ela contasse uma história diferente da métrica de protocolo, isso
-precisaria estar visível.
+**O cenário C não publica a mediana de `http_req_duration`, e isso importa.**
+No lado REST uma iteração emite cinco `http_req_duration` de cinco requisições
+diferentes; a mediana delas é a mediana de cinco coisas distintas, não o custo
+da visão composta. `composed_view_duration` é a soma por iteração. Soma de
+durações de protocolo, e não tempo de parede, porque o tempo de parede inclui
+o JavaScript do cenário — e o lado REST faz cinco `JSON.parse` onde o GraphQL
+faz um, um custo que é do cliente de teste e não do servidor.
+
+`iterationDurationP95` entra como leitura **secundária** nos cenários A, B e C,
+com a mesma ressalva: ela inclui o JavaScript do cenário. **No cenário D ela
+não é publicada**, e o motivo é que ali ela seria dominada pelo `sleep`
+configurado — publicá-la seria publicar a configuração de volta com cara de
+medição.
 
 ### A guarda contra medir a coisa errada
 
-**Uma URL errada devolve 404 depressa.** Um cenário que mede 404 publica
-números excelentes e sem relação nenhuma com ler um exame — e é o tipo de
-defeito que um benchmark de latência esconde muito bem.
+**Uma URL errada devolve 404 depressa, e uma consulta GraphQL quebrada devolve
+200.** Um cenário que mede qualquer um dos dois publica números excelentes e
+sem relação nenhuma com a operação que diz medir — e é o tipo de defeito que
+um benchmark de latência esconde muito bem. A Task 1 encontrou exatamente isso
+num cenário apontado para um exame inexistente.
 
-Por isso cada iteração verifica o **corpo**, não o status:
+Por isso **toda** iteração de **todo** cenário verifica o **corpo**, nunca só
+o status:
 
-- REST: `JSON.parse(body).id === "EXM-00001"`.
-- GraphQL: `data.exam.id === "EXM-00001"` **e** ausência de `errors` —
-  GraphQL devolve 200 com `errors` quando a consulta quebra, então conferir
-  status aqui seria medir uma consulta inválida.
-- gRPC: `status === StatusOK` e `message.id === "EXM-00001"`.
+| Cenário | O que cada iteração verifica |
+|---|---|
+| A | `id === "EXM-00001"` no corpo (REST/gRPC) e `data.exam.id` **mais ausência de `errors`** (GraphQL) |
+| B | a lista tem 50 itens e vai de `EXM-00001` a `EXM-00050` — um `limit` ignorado devolveria 200 exames e reprova aqui |
+| C | a visão montada bate com `patientId`, `requesterCrm`, `reportedBy` e os três exames anteriores **na ordem** |
+| D | a pergunta de linha de base vê `requested`, o `PATCH` devolve `collected`, e a descoberta (evento ou pergunta) traz a transição certa |
 
-O nome da verificação carrega o id do exame (`body is exam EXM-00001`), ele
-aparece no `results.json`, e `run.ts` o compara com o id que pediu. Sem isso,
-"as verificações passaram" não diria **qual** exame foi lido.
+Os nomes das verificações **carregam o dado verificado** (`body is exam
+EXM-00001`, `body is 50 exams EXM-00001..EXM-00050`, `composed view is
+EXM-00184 of PAT-0004`, `transition requested->collected accepted`), eles
+aparecem no `results.json`, e `run.ts` compara o conjunto de nomes com o que
+pediu. Sem isso, "as verificações passaram" não diria **o que** foi
+verificado. Um teste de âncora exige que todo nome publicado carregue um id de
+exame ou um status — um `body ok` genérico fica vermelho.
+
+A verificação exaustiva do cenário B — os 50 ids, um a um — **não** acontece
+dentro da iteração, e isso é deliberado: 50 comparações em JavaScript por
+iteração entrariam em `iteration_duration` e enviesariam a leitura secundária
+contra os estilos HTTP. Ela acontece uma vez, fora da medição, contra
+`benchmark/payload/results.json` (`assertSameListing`). Dentro da iteração
+ficam o tamanho e os extremos, que já reprovam um `limit` ignorado ou uma
+faixa trocada.
 
 Além disso: `checks: ['rate==1.00']` é um threshold de verdade. Uma
-verificação falha faz o k6 sair com 99 e `run.ts` aborta **sem publicar**. E
-o número de verificações bem-sucedidas é conferido contra o esperado —
-4.400 por repetição (2.200 iterações × 2 verificações) —, o que pega um
-cenário que retorna cedo e verifica menos corpos do que mede.
+verificação falha faz o k6 sair com 99 e `run.ts` aborta **sem publicar**. E o
+número de verificações bem-sucedidas é conferido contra o esperado, o que pega
+um cenário que retorna cedo e verifica menos corpos do que mede.
 
-### O que cada estilo pede, e a assimetria que sobra
+---
 
-| Estilo | Operação |
-|---|---|
-| REST nível 2 | `GET /exams/EXM-00001` |
-| gRPC | `exams.ExamsService/GetExam` |
-| GraphQL | `POST /graphql` com `exam(id:)` |
+# Cenário A — ler um exame
+
+`GET /exams/EXM-00001`, `exams.ExamsService/GetExam` e
+`POST /graphql { exam(id:) }`. O mesmo exame do cenário A de
+[`benchmark/payload/`](../payload/README.md), para que "ler um exame"
+signifique a mesma coisa nas duas medições.
 
 A consulta GraphQL pede `id, type, status, requestedAt, completedAt` e
 `result { values { key value } notes }`. Ela **não** pede `patient` nem
 `requester`: isso seria a visão composta, que é o cenário C.
 
-Fica uma assimetria declarada: o `Exam` do schema GraphQL não tem
-`patientId` nem `requesterCrm` (decisão 1 de `03-graphql/schema.graphql` —
-num grafo o que existe é a aresta, não a chave estrangeira), enquanto o corpo
-do REST nível 2 e a mensagem do gRPC têm os dois campos. **Os três payloads
-não são idênticos, e esta bancada não corrige isso.** Quem mede bytes é
-[`benchmark/payload/`](../payload/README.md).
-
-## Resultado
-
-Medido com `yarn benchmark:latency`. Todos os números em milissegundos,
-**mediana das 5 repetições com o intervalo min–max ao lado** — nunca um
-número sozinho. Reproduzir dá outros números; é por isso que a dispersão está
-publicada junto, e é por isso que não há guarda de diff.
+Fica uma assimetria declarada: o `Exam` do schema GraphQL não tem `patientId`
+nem `requesterCrm` (decisão 1 de `03-graphql/schema.graphql` — num grafo o que
+existe é a aresta, não a chave estrangeira), enquanto o corpo do REST nível 2 e
+a mensagem do gRPC têm os dois campos. **Os três payloads não são idênticos, e
+esta bancada não corrige isso.** Quem mede bytes é `benchmark/payload/`.
 
 ### p50
 
 | Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
 |---|---|---|---|
-| REST nível 2 | **1,018** | 0,987 – 1,187 | 0,200 |
-| GraphQL | **1,967** | 1,865 – 2,566 | 0,701 |
-| gRPC | **2,414** | 2,312 – 2,692 | 0,380 |
+| REST nível 2 | **1,093** | 0,964 – 1,480 | 0,516 |
+| GraphQL | **1,950** | 1,874 – 2,640 | 0,766 |
+| gRPC | **2,925** | 2,487 – 3,158 | 0,671 |
 
 ### p95
 
 | Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
 |---|---|---|---|
-| REST nível 2 | **2,354** | 2,124 – 3,140 | 1,016 |
-| GraphQL | **4,072** | 3,848 – 5,918 | 2,070 |
-| gRPC | **4,592** | 3,839 – 6,786 | 2,947 |
+| REST nível 2 | **2,437** | 2,001 – 3,461 | 1,460 |
+| GraphQL | **4,238** | 3,897 – 5,727 | 1,830 |
+| gRPC | **5,439** | 4,297 – 6,204 | 1,907 |
 
-## O que esta bancada separou
+### O que esta bancada separou — cenário A
 
-As frases abaixo **saem de `aggregate.ts`**, a partir dos campos numéricos do
-`results.json`, e `aggregate.spec.ts` falha se alguma delas sumir daqui ou
-divergir do artefato. São pares, não um ranking: a relação "indistinguível"
-**não é transitiva**, e uma ordenação total dos três estilos esconderia
-exatamente isso.
+**Em p50:**
 
-**Em p50 — a bancada separou:**
+- REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (1,832 ms) não é menor que a maior dispersão entre as repetições (0,671 ms).
+- REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,857 ms) não é menor que a maior dispersão entre as repetições (0,766 ms).
+- GraphQL ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,975 ms) não é menor que a maior dispersão entre as repetições (0,766 ms).
 
-- REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (1,396 ms) supera a maior dispersão entre as repetições (0,380 ms).
-- REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,949 ms) supera a maior dispersão entre as repetições (0,701 ms).
-- gRPC e GraphQL são indistinguíveis nesta bancada em p50: a diferença de medianas (0,447 ms) não supera a maior dispersão entre as repetições (0,701 ms). gRPC ficou abaixo em 0 de 5 repetições.
+**Em p95:**
 
-**Em p95 — a bancada não separou nada:**
+- REST nível 2 ficou abaixo de gRPC nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,002 ms) não é menor que a maior dispersão entre as repetições (1,907 ms).
+- REST nível 2 e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (1,801 ms) não supera a maior dispersão entre as repetições (1,830 ms). REST nível 2 ficou abaixo em 5 de 5 repetições.
+- gRPC e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (1,201 ms) não supera a maior dispersão entre as repetições (1,907 ms). gRPC ficou abaixo em 0 de 5 repetições.
 
-- REST nível 2 e gRPC são indistinguíveis nesta bancada em p95: a diferença de medianas (2,238 ms) não supera a maior dispersão entre as repetições (2,947 ms). REST nível 2 ficou abaixo em 5 de 5 repetições.
-- REST nível 2 e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (1,718 ms) não supera a maior dispersão entre as repetições (2,070 ms). REST nível 2 ficou abaixo em 5 de 5 repetições.
-- gRPC e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (0,520 ms) não supera a maior dispersão entre as repetições (2,947 ms). gRPC ficou abaixo em 1 de 5 repetições.
+---
 
-### Como ler as duas réguas sem se enganar
+# Cenário B — listar 50 exames
+
+**A pergunta.** `benchmark/payload/` mediu, no cenário B, **10.236 bytes** de
+JSON contra **3.984** de Protobuf para **os mesmos 50 exames** — uma vantagem
+bruta de 2,57× em bytes. A pergunta aqui é se esses bytes viram alguma coisa
+no relógio quando não há rede.
+
+**A hipótese honesta era que quase não virariam.** O resultado é mais forte
+que isso, e no sentido contrário.
+
+### p50
+
+| Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
+|---|---|---|---|
+| REST nível 2 | **2,173** | 1,912 – 2,345 | 0,433 |
+| GraphQL | **6,747** | 6,556 – 7,545 | 0,989 |
+| gRPC | **7,431** | 7,375 – 7,664 | 0,289 |
+
+### p95
+
+| Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
+|---|---|---|---|
+| REST nível 2 | **5,390** | 4,403 – 6,795 | 2,392 |
+| gRPC | **10,302** | 9,630 – 13,467 | 3,837 |
+| GraphQL | **14,279** | 13,513 – 16,012 | 2,499 |
+
+### Os bytes do fio, como leitura secundária
+
+| Estilo | Bytes recebidos por repetição (mediana das 5) | Intervalo (min–max) |
+|---|---|---|
+| gRPC | **8.296.477** | 8.296.247 – 8.296.494 |
+| GraphQL | **16.080.000** | 16.080.000 – 16.080.000 |
+| REST nível 2 | **20.952.000** | 20.952.000 – 20.952.000 |
+
+`dataReceivedBytes` é o **único** byte desta bancada, e ele **não é** o byte
+de `benchmark/payload/`: é byte de fio, contado pelo cliente k6, com cabeçalho
+HTTP e enquadramento dentro — enquanto aquela medição conta só o payload
+serializado. As duas contagens não respondem a mesma pergunta, e por isso esta
+está aqui embaixo e não na manchete. O que ela serve para mostrar é a direção:
+o lado que recebe menos bytes não é o lado que termina mais cedo.
+
+### O que esta bancada separou — cenário B
+
+**Em p50:**
+
+- REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (5,258 ms) não é menor que a maior dispersão entre as repetições (0,433 ms).
+- REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (4,574 ms) não é menor que a maior dispersão entre as repetições (0,989 ms).
+- gRPC e GraphQL são indistinguíveis nesta bancada em p50: a diferença de medianas (0,684 ms) não supera a maior dispersão entre as repetições (0,989 ms). gRPC ficou abaixo em 0 de 5 repetições.
+
+**Em p95:**
+
+- REST nível 2 ficou abaixo de gRPC nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (4,912 ms) não é menor que a maior dispersão entre as repetições (3,837 ms).
+- REST nível 2 ficou abaixo de GraphQL nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (8,889 ms) não é menor que a maior dispersão entre as repetições (2,499 ms).
+- gRPC ficou abaixo de GraphQL nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,977 ms) não é menor que a maior dispersão entre as repetições (3,837 ms).
+
+### A leitura
+
+**O gRPC manda menos bytes e leva mais tempo.** Era o resultado previsível e
+é o mais útil que este cenário podia produzir: **a vantagem de 2,57× em bytes
+que `benchmark/payload/` mediu não aparece neste relógio — e o que aparece no
+lugar tem o sinal invertido.**
+
+A explicação não é misteriosa, e ela é a razão de a ressalva abrir este
+arquivo. Sem rede, mover 6 KB a mais pelo loopback custa quase nada; o que
+custa é **construir e serializar 50 mensagens Protobuf** e atravessar a pilha
+HTTP/2, contra montar um array JSON e atravessar HTTP/1.1. Numa rede de
+verdade, com MTU, com congestionamento e com um enlace que não é memória
+compartilhada, os 6 KB voltam a pesar — e esta bancada não tem como dizer
+quanto.
+
+**É por isso que `benchmark/payload/` não é redundante com este cenário: ele
+mede uma dimensão que esta bancada não enxerga.** Ler um dos dois sozinho
+produz a conclusão errada, nos dois sentidos.
+
+---
+
+# Cenário C — a visão composta
+
+**A pergunta.** `benchmark/roundtrips/` mediu **5 requisições contra 1** para
+montar a mesma visão composta do exame `EXM-00184`. Aquilo é uma vantagem de
+**rede**: é o número que se multiplica pelo RTT quando a rede existe. A
+pergunta aqui é quanto disso sobra quando o RTT é zero.
+
+As cinco requisições do lado REST não são constantes escritas no cenário: os
+ids das requisições 2, 3 e 4 saem do **corpo** da resposta 1. Uma visão
+composta cujos ids já fossem conhecidos não seria composta — seriam cinco
+requisições independentes. E a quinta busca os **10** exames do paciente para
+usar 3, porque o nível 2 não sabe expressar "os três mais recentes": o
+critério de ordenação é duplicado no cliente, que é o achado daquele
+benchmark.
+
+A consulta GraphQL é **lida de `benchmark/roundtrips/results.json`, palavra
+por palavra**, e passada ao k6. Não existe uma segunda cópia dela neste
+repositório.
+
+### p50
+
+| Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
+|---|---|---|---|
+| GraphQL | **2,484** | 2,461 – 2,639 | 0,178 |
+| REST nível 2 | **4,610** | 4,350 – 4,718 | 0,368 |
+
+### p95
+
+| Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
+|---|---|---|---|
+| GraphQL | **5,232** | 5,018 – 5,477 | 0,459 |
+| REST nível 2 | **8,795** | 8,387 – 9,014 | 0,627 |
+
+### O que esta bancada separou — cenário C
+
+**Em p50:**
+
+- GraphQL ficou abaixo de REST nível 2 nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (2,126 ms) não é menor que a maior dispersão entre as repetições (0,368 ms).
+
+**Em p95:**
+
+- GraphQL ficou abaixo de REST nível 2 nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,563 ms) não é menor que a maior dispersão entre as repetições (0,627 ms).
+
+### A leitura, publicada como achado e não como decepção
+
+Olhe os dois números do p50 ao lado do p50 do cenário A. **As cinco
+requisições do lado REST somadas e a única requisição GraphQL ficaram na mesma
+ordem de grandeza nesta bancada** — e cada uma das cinco custou
+aproximadamente o que custou o `GET /exams/:id` do cenário A, porque é
+exatamente isso que elas são.
+
+A ordenação é a mesma que a contagem de idas e voltas sugere, mas **a
+magnitude não tem nada a ver**, e é esse o ponto:
+
+- **5 contra 1 é uma razão de contagem.** Ela vira tempo quando existe RTT, e
+  aí cada ida e volta a mais custa um RTT inteiro — dezenas de milissegundos
+  numa rede real, contra as frações de milissegundo que custam aqui.
+- **Nesta bancada o RTT é zero**, então o que sobra da diferença é o custo de
+  processar quatro requisições a mais, que é pequeno, contra o custo de
+  resolver um grafo numa só, que não é.
+
+**Transportar a razão de uma medição para a outra é o erro.** Este cenário
+existe para mostrar que contagem de idas e voltas e latência local respondem
+perguntas **diferentes** — e é exatamente a correção aplicada ao
+`hospital-integration` em 24/12, onde "baixa latência" aparecia como promessa
+sem medição atrás. As duas medições precisam ser lidas juntas; nenhuma das
+duas sozinha autoriza a conclusão da outra.
+
+---
+
+# Cenário D — latência de notificação
+
+## Este cenário cita; ele não repete
+
+[`benchmark/notification/`](../notification/README.md) já mediu isto **em
+ciclos**, sem relógio nenhum. O achado mais forte de lá é independente de
+tempo, continua valendo, e **não é remedido aqui**:
+
+> Perguntar menos não é só descobrir mais tarde — a partir de certo ponto é
+> deixar de descobrir. Passado o vão entre transições, o cliente de polling
+> não chega atrasado: ele **nunca vê** o estado intermediário.
+> **Polling entrega estado; push entrega transições.**
+
+Nada deste cenário mede aquilo de novo, e nada deste cenário pode
+contradizê-lo. O que ele acrescenta é a única dimensão que faltava lá:
+**quanto tempo**.
+
+## O modelo de tempo é o mesmo de lá
+
+Uma iteração reproduz o modelo de duas fases daquela medição:
+
+1. **fase A** — o cliente pergunta (`GET /exams/:id`) e vê o estado anterior;
+2. **fase B** — o mundo muda (`PATCH /exams/:id/status`).
+
+A transição acontece logo **depois** da pergunta, que é o alinhamento de fase
+**mais caro para o polling**: ele espera um intervalo inteiro até a próxima
+pergunta. Isso está dito porque a escolha não é neutra —
+`benchmark/notification/` varreu os quatro alinhamentos possíveis e mediu o
+atraso indo de 1 a `intervalo` ciclos, com média `(intervalo + 1) / 2`. Esse
+achado é **citado**, não remedido: sobre fases uniformes o atraso do polling
+seria da ordem de metade do que esta tabela mostra, e nenhuma conclusão deste
+cenário depende disso.
+
+## O instante de referência, e o piso do relógio
+
+A transição acontece **dentro** do `PATCH`, no servidor, e nenhum cliente
+observa esse instante. O que os dois lados têm em comum é o instante em que o
+`PATCH` foi **enviado**, e é ele a referência: `discovery_delay` é
+`descoberta − envio do PATCH`, dos dois lados, com a mesma parcela de ida do
+`PATCH` dentro dos dois números. Essa parcela está publicada à parte, em
+`transitionRequestMedian`, para que o leitor possa descontá-la.
+
+O relógio do cliente k6 é `Date.now()`, de resolução de **1 ms** — não existe
+`performance.now()` neste runtime. Duas consequências, as duas declaradas:
+
+- do lado do polling isso é irrelevante: os atrasos são de dezenas a centenas
+  de milissegundos;
+- do lado do push **não**: o quanto o evento chega antes da resposta do
+  próprio `PATCH` fica abaixo do piso. Por isso esse número **não é publicado
+  em tempo**. No lugar dele vai uma contagem ordinal,
+  `eventsBeforePatchResponse`, que não depende de resolução nenhuma — e que é
+  um **piso**, porque só conta as iterações em que a diferença passou de um
+  milissegundo inteiro.
+
+## A vantagem estrutural do push, dita em vez de escondida
+
+**Quando o evento acontece, a conexão do push já está aberta e a inscrição já
+está feita.** Parte do que um cliente de polling paga é estabelecer conexão.
+Duas coisas decorrem disso, e as duas estão medidas em vez de argumentadas:
+
+1. **O custo de abrir a conexão e se inscrever está publicado à parte**
+   (`setupMedian`, e o aperto de mão isolado em `wsHandshakeMedian`, este
+   medido pelo Go do k6 e portanto abaixo do milissegundo) em vez de somado ao
+   atraso. É exatamente o que uma conexão longeva amortizaria.
+2. **O polling foi medido das duas formas — com e sem keep-alive.** Sem
+   keep-alive (`noConnectionReuse`), cada pergunta paga `connect`, e esse custo
+   cai **dentro** do atraso. `pollConnectingMedian` mostra a diferença.
+
+## O intervalo é o parâmetro que determina o resultado
+
+Por isso a varredura inteira está publicada, e não um ponto. Quatro
+intervalos, cada um com e sem keep-alive, contra a mesma transição
+`requested → collected`:
+
+### p50
+
+| Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
+|---|---|---|---|
+| push por WebSocket | **1,000** | 1,000 – 1,000 | 0,000 |
+| polling a cada 50 ms (keep-alive ligado) | **51,000** | 50,000 – 51,000 | 1,000 |
+| polling a cada 50 ms (keep-alive desligado) | **51,000** | 51,000 – 51,000 | 0,000 |
+| polling a cada 100 ms (keep-alive ligado) | **101,000** | 101,000 – 101,000 | 0,000 |
+| polling a cada 100 ms (keep-alive desligado) | **101,000** | 101,000 – 101,000 | 0,000 |
+| polling a cada 250 ms (keep-alive ligado) | **251,000** | 251,000 – 251,000 | 0,000 |
+| polling a cada 250 ms (keep-alive desligado) | **251,000** | 251,000 – 251,000 | 0,000 |
+| polling a cada 500 ms (keep-alive ligado) | **501,000** | 501,000 – 501,000 | 0,000 |
+| polling a cada 500 ms (keep-alive desligado) | **501,000** | 501,000 – 501,000 | 0,000 |
+
+### p95
+
+| Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
+|---|---|---|---|
+| push por WebSocket | **1,000** | 1,000 – 1,000 | 0,000 |
+| polling a cada 50 ms (keep-alive ligado) | **52,000** | 52,000 – 52,000 | 0,000 |
+| polling a cada 50 ms (keep-alive desligado) | **52,000** | 51,800 – 52,000 | 0,200 |
+| polling a cada 100 ms (keep-alive ligado) | **102,000** | 102,000 – 102,000 | 0,000 |
+| polling a cada 100 ms (keep-alive desligado) | **102,000** | 102,000 – 102,800 | 0,800 |
+| polling a cada 250 ms (keep-alive ligado) | **252,000** | 252,000 – 253,000 | 1,000 |
+| polling a cada 250 ms (keep-alive desligado) | **252,800** | 252,000 – 252,800 | 0,800 |
+| polling a cada 500 ms (keep-alive ligado) | **502,000** | 502,000 – 503,000 | 1,000 |
+| polling a cada 500 ms (keep-alive desligado) | **502,000** | 502,000 – 502,000 | 0,000 |
+
+### As leituras que não são o atraso
+
+**O que o push paga fora da janela medida, e o que ele não paga:**
+
+| Leitura | Mediana das 5 | Intervalo (min–max) |
+|---|---|---|
+| `setupMedian` — abrir a conexão e receber `subscribed` | 1,000 | 1,000 – 1,000 |
+| `wsHandshakeMedian` — só o aperto de mão, medido pelo Go do k6 | 0,398 | 0,367 – 0,409 |
+| `transitionRequestMedian` — a ida do `PATCH`, que entra nos dois lados | 0,665 | 0,573 – 0,755 |
+| `eventsBeforePatchResponse` — iterações (de 45) em que o evento chegou antes da resposta do `PATCH` | **10** | 6 – 11 |
+
+**O que o polling paga, por intervalo:**
+
+| Estilo | `pollPeriodMedian` | `pollsUntilDiscovery` (mediana / máx) | `pollConnectingMedian` | `transitionRequestMedian` |
+|---|---|---|---|---|
+| polling a cada 50 ms (keep-alive ligado) | 50,000 | 1 / 1 | 0,000 | 0,670 |
+| polling a cada 50 ms (keep-alive desligado) | 50,000 | 1 / 1 | 0,211 | 0,626 |
+| polling a cada 100 ms (keep-alive ligado) | 101,000 | 1 / 1 | 0,000 | 0,694 |
+| polling a cada 100 ms (keep-alive desligado) | 101,000 | 1 / 1 | 0,244 | 0,684 |
+| polling a cada 250 ms (keep-alive ligado) | 251,000 | 1 / 1 | 0,000 | 0,695 |
+| polling a cada 250 ms (keep-alive desligado) | 251,000 | 1 / 1 | 0,249 | 0,668 |
+| polling a cada 500 ms (keep-alive ligado) | 501,000 | 1 / 1 | 0,000 | 0,615 |
+| polling a cada 500 ms (keep-alive desligado) | 501,000 | 1 / 1 | 0,255 | 0,612 |
+
+
+`pollPeriodMedian` existe por uma razão específica: é o período de polling
+**realizado**, medido entre os envios de duas perguntas consecutivas. Sem ele,
+o atraso publicado estaria sendo comparado com a constante de configuração — e
+um campo que só pode repetir aquilo de que deriva não é medição. `pollRequests`
+e `pollsUntilDiscovery*` também são lidos, e não fixados: quantas perguntas
+foram precisas é **resultado**, não configuração. É o único contador deste
+benchmark que `run.ts` deliberadamente não fixa.
+
+### O que esta bancada separou — cenário D
+
+**Em p50:**
+
+- push por WebSocket ficou abaixo de polling a cada 50 ms (keep-alive ligado) nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (50,000 ms) não é menor que a maior dispersão entre as repetições (1,000 ms).
+- push por WebSocket ficou abaixo de polling a cada 100 ms (keep-alive ligado) nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (100,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms).
+- push por WebSocket ficou abaixo de polling a cada 250 ms (keep-alive ligado) nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (250,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms).
+- push por WebSocket ficou abaixo de polling a cada 500 ms (keep-alive ligado) nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (500,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms).
+- polling a cada 50 ms (keep-alive ligado) e polling a cada 50 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 50 ms (keep-alive ligado) ficou abaixo em 1 de 5 repetições.
+- polling a cada 100 ms (keep-alive ligado) e polling a cada 100 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,000 ms). polling a cada 100 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições.
+- polling a cada 250 ms (keep-alive ligado) e polling a cada 250 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,000 ms). polling a cada 250 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições.
+- polling a cada 500 ms (keep-alive ligado) e polling a cada 500 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,000 ms). polling a cada 500 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições.
+
+**Em p95:**
+
+- push por WebSocket ficou abaixo de polling a cada 50 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (51,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms).
+- push por WebSocket ficou abaixo de polling a cada 100 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (101,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms).
+- push por WebSocket ficou abaixo de polling a cada 250 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (251,000 ms) não é menor que a maior dispersão entre as repetições (1,000 ms).
+- push por WebSocket ficou abaixo de polling a cada 500 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (501,000 ms) não é menor que a maior dispersão entre as repetições (1,000 ms).
+- polling a cada 50 ms (keep-alive ligado) e polling a cada 50 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,200 ms). polling a cada 50 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições.
+- polling a cada 100 ms (keep-alive ligado) e polling a cada 100 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,800 ms). polling a cada 100 ms (keep-alive ligado) ficou abaixo em 1 de 5 repetições.
+- polling a cada 250 ms (keep-alive ligado) e polling a cada 250 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,800 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 250 ms (keep-alive ligado) ficou abaixo em 2 de 5 repetições.
+- polling a cada 500 ms (keep-alive ligado) e polling a cada 500 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 500 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições.
+
+### A leitura
+
+Três coisas, e a primeira é a mais importante:
+
+**1. O que o polling custa é o intervalo que alguém escolheu.** Compare a
+coluna de medianas com os intervalos configurados: o atraso é o intervalo mais
+aproximadamente uma requisição. Isto não é uma descoberta sobre protocolos —
+é a confirmação, em milissegundos, do que `benchmark/notification/` já tinha
+dito em ciclos. **O relógio não acrescentou informação nova aqui; ele
+acrescentou a unidade.** Quem quiser outro número escolhe outro intervalo, e é
+por isso que publicar um ponto único seria publicar a escolha de quem mediu.
+
+**2. O atraso do push é, essencialmente, o `PATCH`.** Compare `discovery_delay`
+do push com `transitionRequestMedian`: o evento já chegou quando a resposta do
+`PATCH` volta. A contagem `eventsBeforePatchResponse` diz em quantas das 45
+iterações ele chegou **estritamente antes**, em milissegundos inteiros — e ela
+é um piso, não um total. Faz sentido estrutural:
+`01-rest/nivel-3/exams.controller.ts` emite o evento **depois** de a transição
+ser aceita e **antes** de a resposta ser escrita.
+
+**3. O keep-alive custa, e custa abaixo do que este relógio consegue ver.**
+Isolar o custo de abrir conexão era o ponto de medir os dois lados, e o
+resultado é limpo: `pollConnectingMedian` é **zero** com keep-alive e **não é
+zero** sem ele — o `connect` existe, está medido, e cai dentro do atraso. Mas
+o atraso em si é lido com um relógio de 1 ms, e o `connect` é uma fração de
+milissegundo: as medianas de `discovery_delay` dos dois lados saem **iguais**,
+e a regra de indistinguibilidade diz o que tem de dizer.
+
+**Essa é a resposta honesta à ressalva de que o push tem vantagem
+estrutural.** Ele tem: a conexão dele já está aberta quando o evento acontece,
+e o polling sem keep-alive paga `connect` a cada pergunta. Mas **não é daí
+que vem a diferença entre os dois estilos nesta bancada** — a diferença vem de
+o push não ter intervalo nenhum. O custo de conexão está medido, publicado e é
+pequeno demais para aparecer no atraso; dizer que ele explica a vantagem do
+push seria uma afirmação que os números desmentem.
+
+E uma quarta coisa, que esta medição **não** diz: nada sobre o que o push
+cobra em estado de servidor, reconexão e entrega. Isso está medido e, no caso
+do backpressure, **declaradamente não coberto** na última seção de
+[`benchmark/notification/`](../notification/README.md). O polling paga em
+largura de banda e em atraso, que são caros e visíveis; o push paga em estado,
+reconexão e entrega, que são baratos até não serem.
+
+---
+
+## Como ler as duas réguas sem se enganar
 
 A regra de indistinguibilidade e a contagem ordinal respondem **perguntas
-diferentes**, e a lista acima tem um caso em que elas parecem brigar.
+diferentes**, e as listas acima têm casos em que elas parecem brigar.
 
 A regra compara a diferença das medianas com a **maior** das duas dispersões.
 É deliberadamente conservadora: a maior dispersão é o quanto esta máquina
 conseguiu mexer num número entre duas execuções, e um estilo de medição
-instável torna indistinguível toda comparação de que participa — ver gRPC em
-p95, cuja dispersão de 2,947 ms é maior que qualquer diferença de medianas da
-tabela.
+instável torna indistinguível toda comparação de que participa.
 
 A contagem ordinal é o instrumento mais fino, e é por isso que ela sai
 publicada mesmo quando o veredito é "indistinguível": ela compara repetições
 **vizinhas no tempo**, par a par, medidas na mesma rodada.
 
-O caso que exige atenção: em p95, REST nível 2 ficou abaixo do gRPC em 5 de 5
-repetições, e os intervalos das duas amostras (2,124–3,140 contra
-3,839–6,786) **não se encostam**. Ainda assim a regra diz indistinguível,
-porque a dispersão do gRPC é maior que a distância entre as medianas. **As
-duas leituras estão certas e dizem coisas diferentes.** O que está publicado
-como afirmação é a ordinal; o veredito da regra é o piso de prudência, não o
-teto do que se pode observar.
+Quando as duas discordam — mediana separada por menos que a dispersão, mas
+contagem ordinal de 5 em 5 —, **as duas leituras estão certas e dizem coisas
+diferentes.** O que está publicado como afirmação é a ordinal; o veredito da
+regra é o piso de prudência, não o teto do que se pode observar.
 
-### Os números não se repetiram; os vereditos, sim
+### O limite da regra, e por que a frase diz "não é menor que"
 
-O arnês foi rodado duas vezes seguidas, na mesma máquina, com o mesmo código.
-**Nenhum dos doze números das tabelas acima se repetiu** — era o esperado, e
-é o motivo de este arquivo não ter guarda de diff. Mas **os seis vereditos
-saíram idênticos**: os dois mesmos pares distinguíveis em p50, os mesmos
-quatro indistinguíveis, e a mesma contagem ordinal em todos os seis.
+A regra é `diferença < dispersão`. No **limite** — diferença exatamente igual
+à dispersão — ela separa, porque `2 < 2` é falso. A frase publicada diz, por
+isso, que a diferença **não é menor que** a dispersão, e não que ela a
+"supera": no limite, "supera" seria simplesmente falso, e o leitor veria uma
+frase afirmando que um número supera outro igual a ele.
 
-Isso não prova que a regra é estável — duas execuções não provam estabilidade,
-e nada aqui promete que a terceira concorde. O que isso mostra é mais modesto
-e mais útil: **o dispositivo que substituiu o guarda de diff sobreviveu à
-variação que derrubaria o guarda de diff.** A execução publicada é a segunda;
-a primeira não está versionada, porque publicar duas execuções lado a lado
-convidaria exatamente a comparação entre elas que a seção de ressalvas acima
-pede para não fazer.
+Isso não é zelo abstrato. **O cenário D mede com `Date.now()`, de resolução de
+1 ms**, então as amostras dele são inteiras ou frações curtas e o limite é
+alcançado com frequência — a primeira execução dos quatro cenários produziu
+exatamente um par ali, e foi ela que obrigou a trocar a redação que a Task 1
+tinha publicado. Com a redação atual, **o leitor consegue recalcular o veredito
+a partir dos dois números impressos**; com a anterior, não conseguiria, porque
+os dois números impressos eram iguais. `aggregate.spec.ts` tem um teste que
+fixa a frase exatamente nesse limite.
 
-### E a conclusão provável desta bancada
+O **outro** limite da regra — diferença de medianas igual a zero, com
+dispersão também zero — aparece três vezes na execução publicada: os três
+pares de keep-alive ligado contra desligado em p50, a partir de 100 ms. Ali
+`0 < 0` é falso, e a regra crua declararia **distinguíveis** duas
+distribuições idênticas. O caso está tratado à parte em `aggregate.ts`
+(`medianDifference === 0`), com teste, desde a Task 1 — e esta execução é a
+primeira em que ele de fato faz diferença no artefato publicado.
 
-**Quase tudo igual, e os três estilos dentro da mesma ordem de grandeza — de
-um a dois milissegundos e meio no p50, de dois a cinco no p95.** Isso é um resultado, e
-provavelmente o certo aqui: sem banco, sem disco e sem rede, o que sobra para
-o relógio contar é overhead de framework, e os três estilos rodam no **mesmo**
-framework, sobre o **mesmo** repositório em memória, com o **mesmo** seed.
+## A conclusão desta bancada
 
-É também a evidência mais útil que este arquivo produz: **as outras três
-medições deste repositório medem dimensões que esta não enxerga.** Bytes
-(`benchmark/payload/`), idas e voltas (`benchmark/roundtrips/`) e ciclos até
-a descoberta (`benchmark/notification/`) continuam separando os estilos
-depois que o relógio parou de separar.
+**No cenário A, quase tudo igual, e os três estilos dentro da mesma ordem de
+grandeza.** Sem banco, sem disco e sem rede, o que sobra para o relógio contar
+é overhead de framework, e os três estilos rodam no **mesmo** framework, sobre
+o **mesmo** repositório em memória, com o **mesmo** seed.
+
+**Nos cenários B, C e D, a bancada separa — e separa justamente onde a
+separação ensina alguma coisa sobre o que ela NÃO mede:**
+
+| Cenário | A outra medição diz | Esta bancada diz | A lição |
+|---|---|---|---|
+| B | Protobuf carrega 2,57× menos bytes | o lado de menos bytes não é o que termina mais cedo | bytes só viram tempo quando existe rede |
+| C | GraphQL resolve em 1 requisição contra 5 | a diferença existe, com magnitude sem relação com 5:1 | contagem de idas e voltas vira tempo multiplicada pelo RTT, e aqui o RTT é zero |
+| D | polling gasta 24 requisições e perde transições | o atraso do polling é o intervalo escolhido | o relógio acrescenta a unidade, não o achado |
+
+É a evidência mais útil que este arquivo produz: **as outras três medições
+deste repositório medem dimensões que esta não enxerga.** Bytes
+(`benchmark/payload/`), idas e voltas (`benchmark/roundtrips/`) e ciclos até a
+descoberta (`benchmark/notification/`) continuam separando os estilos depois
+que o relógio parou de separar — e, no cenário B, continuam separando no
+sentido **oposto** ao do relógio.
 
 ## Reproduzir
 
@@ -371,13 +865,19 @@ yarn benchmark:latency
 ```
 
 Sobe `rest-nivel-2`, `grpc` e `graphql` pelo compose (o `depends_on` arrasta
-`rest-nivel-0` junto), sonda até cada um responder, roda as 5 rodadas,
-agrega, grava `results.json` e derruba o compose no fim.
+`rest-nivel-0` junto), sonda até cada um responder, roda as 5 rodadas de cada
+cenário, agrega, grava `results.json` e derruba tudo no fim. O serviço do
+cenário D sobe e desce 45 vezes durante a execução, pelo motivo descrito em
+"Os serviços sobem pelo compose".
+
+A execução completa leva da ordem de vinte a trinta minutos nesta máquina, e a
+maior parte disso é o cenário D: ele passa cerca de sete minutos e meio apenas
+esperando os intervalos de polling que mede, e reinicia o serviço 45 vezes.
 
 **Rodar duas vezes produz dois arquivos diferentes.** É o comportamento
 esperado, é por isso que não há `git diff --exit-code` aqui, e é por isso que
 o artefato publica dispersão ao lado de cada número.
 
 Se a regeneração mudar algum veredito de indistinguibilidade, `yarn test`
-fica vermelho até que as frases desta seção sejam atualizadas a partir do
+fica vermelho até que as frases deste arquivo sejam atualizadas a partir do
 novo `results.json`. É o que substitui o guarda de diff.
