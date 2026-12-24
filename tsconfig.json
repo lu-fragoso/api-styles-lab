@@ -24,5 +24,12 @@
     "benchmark/**/*",
     "tools/**/*",
     "vitest.config.ts"
-  ]
+  ],
+  // Os scripts de cenario do k6 sao .js e NAO rodam em Node: eles rodam dentro
+  // do runtime do k6, onde `k6/http`, `k6/net/grpc` e `k6/execution` existem e
+  // `node:*` nao. Com `allowJs`+`checkJs` ligados, o `tsc` os leria e falharia
+  // ao resolver `k6/http` — um erro de build sobre um arquivo que este
+  // compilador nao tem como verificar. Quem passa por `tsc` e o orquestrador,
+  // `benchmark/latency/run.ts`.
+  "exclude": ["benchmark/latency/scenarios/**"]
 }

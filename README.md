@@ -52,7 +52,9 @@ Opinião sem número é slide. Este repositório mede:
 
 Métricas **já publicadas**: bytes trafegados, número de idas e voltas, e ciclos de atraso até a descoberta — as três com artefato versionado e guarda de CI.
 
-Métricas **ainda não medidas**, e por isso no futuro: latência **p50 e p95** e uso de CPU, com **k6**. Enquanto o benchmark de latência não existir, nenhuma afirmação deste repositório se apoia em tempo — e é de propósito que a palavra "latência" não aparece em nenhuma conclusão acima.
+Métrica **em medição**: latência **p50 e p95**, com **k6**. O cenário A — ler um exame, em REST nível 2, gRPC e GraphQL — já está publicado em [`benchmark/latency/`](benchmark/latency/README.md); os cenários B, C e D em tempo, ainda não. É o único artefato deste repositório **sem** guarda de diff no CI, de propósito e com o motivo escrito. **Leia a ressalva de bancada antes do número:** sem banco, sem disco e sem rede, o que o relógio conta ali é em boa parte overhead de framework. Nenhuma conclusão acima se apoia em tempo.
+
+**"Uso de CPU" saiu desta lista, e não por esquecimento.** O k6 mede o cliente, não o servidor: ele não entrega CPU do processo sob teste. Medir direito exigiria instrumentar os serviços com `process.cpuUsage()` — código de produção que este lab não vai ganhar para um benchmark — e, ainda assim, a conta seria dominada por NestJS e V8: CPU de framework, não de protocolo. As quatro razões estão em [`benchmark/latency/README.md`](benchmark/latency/README.md). Uma linha que promete uma métrica que nenhum arquivo produz é pior que a ausência dela.
 
 O cenário C é o que carrega o repositório. **Medido, ele não virou ordem de grandeza:** 5 requisições contra 1 e 6,1× em bytes — e o fator de bytes cai para quase nada quando os vieses saem (ver "Segundo número"). A frase que estava aqui antes prometia uma ordem de grandeza; a medição não entregou, e o texto segue o número.
 

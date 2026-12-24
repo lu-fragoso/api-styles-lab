@@ -1,0 +1,420 @@
+{
+  "warning": "ESTE ARTEFATO NAO REPRODUZ, DE PROPOSITO. E tempo de parede numa maquina com carga variavel: rodar duas vezes produz dois arquivos diferentes, sempre. E o unico results.json deste repositorio FORA do `git diff --exit-code` do CI. O que substitui o guarda: 5 repeticoes em processos separados, mediana com intervalo min-max publicados ao lado, regra de indistinguibilidade aplicada em codigo (benchmark/latency/aggregate.ts, testada sobre dados fixos), afirmacao ordinal e nunca cardinal, e o bloco `environment` abaixo. LEIA benchmark/latency/README.md ANTES de usar qualquer numero daqui.",
+  "environment": {
+    "note": "Dois numeros deste arquivo medidos em maquinas diferentes NAO sao comparaveis. Este bloco existe para que a diferenca seja visivel antes de alguem comparar.",
+    "k6": "k6 v1.3.0+dirty (commit/5870e99ae8-dirty, go1.25.1, linux/amd64)",
+    "k6Image": "grafana/k6:1.3.0",
+    "k6RunsIn": "docker",
+    "servicesRunIn": "docker-compose",
+    "composeNetwork": "api-styles-lab_default",
+    "targetsAre": "compose service names, resolved by the compose network DNS",
+    "targetChoiceNote": "A alternativa era `yarn start:*` no host com alvo host.docker.internal:PORTA. Nao foi a escolhida: ali cada requisicao atravessaria a fronteira entre a VM do Docker Desktop e o host, e esse custo entraria em todos os numeros. Aqui k6 e servicos estao na MESMA rede de containers. A escolha muda o numero, e por isso esta gravada.",
+    "nodeOrchestratorMajor": "v24",
+    "nodeUnderTest": "v24.24.0",
+    "os": "win32 10.0.26300",
+    "containerPlatform": "linux/amd64",
+    "logicalCpusHost": 16,
+    "logicalCpusUnderTest": 16,
+    "dockerServerVersion": "29.10.2"
+  },
+  "scenarioA": {
+    "operation": "ler um exame",
+    "examId": "EXM-00001",
+    "note": "O mesmo exame do cenario A de benchmark/payload/, para que \"ler um exame\" signifique a mesma coisa nas duas medicoes.",
+    "load": {
+      "vus": 10,
+      "warmupIterationsPerVu": 20,
+      "measuredIterationsPerVu": 200,
+      "repetitions": 5,
+      "executor": "per-vu-iterations",
+      "rounds": [
+        {
+          "round": 1,
+          "order": [
+            "rest-level-2",
+            "grpc",
+            "graphql"
+          ]
+        },
+        {
+          "round": 2,
+          "order": [
+            "grpc",
+            "graphql",
+            "rest-level-2"
+          ]
+        },
+        {
+          "round": 3,
+          "order": [
+            "graphql",
+            "rest-level-2",
+            "grpc"
+          ]
+        },
+        {
+          "round": 4,
+          "order": [
+            "rest-level-2",
+            "grpc",
+            "graphql"
+          ]
+        },
+        {
+          "round": 5,
+          "order": [
+            "grpc",
+            "graphql",
+            "rest-level-2"
+          ]
+        }
+      ],
+      "roundsNote": "Os estilos sao intercalados em rodadas, e a ordem gira a cada rodada. A repeticao i de cada estilo foi medida na mesma rodada que a repeticao i dos outros — e por isso a contagem ordinal par a par compara execucoes vizinhas no tempo, nao a primeira de um com a quinta do outro."
+    },
+    "warmup": {
+      "note": "O aquecimento roda DENTRO do mesmo processo k6 da medicao, nas primeiras iteracoes de cada VU, e e descartado por tag (`phase=warmup`). As contagens abaixo sao LIDAS dos contadores do k6, nao ecoadas da configuracao, e run.ts se recusa a publicar se elas divergirem do esperado. Um aquecimento nao declarado e uma mao no resultado.",
+      "discardedRequestsPerRepetition": 200,
+      "discardedRequestsTotal": 3000,
+      "measuredRequestsPerRepetition": 2000,
+      "requestsSpentProbingReadiness": 12,
+      "probingNote": "As requisicoes de sondagem de prontidao tambem sao descartadas e tambem estao declaradas: elas chegaram ao servidor antes da medicao."
+    },
+    "readiness": {
+      "note": "Duas sondagens por estilo, as duas por tentativa-ate-responder e nenhuma por espera de tempo fixo. A primeira, do host pela porta publicada, prova que o processo esta de pe e devolve o exame certo. A segunda usa EXATAMENTE o caminho medido — um container k6 na rede do compose falando com o nome do servico. `attempts: 1` significa que ja estava de pe na primeira tentativa.",
+      "byStyle": {
+        "rest-level-2": {
+          "attemptsFromHost": 4,
+          "examIdReturnedToHost": "EXM-00001",
+          "attemptsThroughComposeNetwork": 1,
+          "requestsSpentProbing": 4
+        },
+        "grpc": {
+          "attemptsFromHost": 1,
+          "examIdReturnedToHost": "EXM-00001",
+          "attemptsThroughComposeNetwork": 1,
+          "requestsSpentProbing": 4
+        },
+        "graphql": {
+          "attemptsFromHost": 1,
+          "examIdReturnedToHost": "EXM-00001",
+          "attemptsThroughComposeNetwork": 1,
+          "requestsSpentProbing": 4
+        }
+      }
+    },
+    "styles": {
+      "rest-level-2": {
+        "label": "REST nível 2",
+        "operation": "GET /exams/EXM-00001",
+        "target": "rest-nivel-2:3002",
+        "durationMetric": "http_req_duration",
+        "p50": {
+          "repetitions": 5,
+          "median": 1.018,
+          "min": 0.987,
+          "max": 1.187,
+          "spread": 0.2,
+          "samples": [
+            1.187,
+            1.106,
+            1.018,
+            0.987,
+            1.012
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 2.354,
+          "min": 2.124,
+          "max": 3.14,
+          "spread": 1.016,
+          "samples": [
+            3.14,
+            2.483,
+            2.325,
+            2.124,
+            2.354
+          ]
+        },
+        "iterationDurationP95": {
+          "repetitions": 5,
+          "median": 2.438,
+          "min": 2.197,
+          "max": 3.238,
+          "spread": 1.041,
+          "samples": [
+            3.238,
+            2.561,
+            2.411,
+            2.197,
+            2.438
+          ]
+        },
+        "checks": {
+          "names": [
+            "body is exam EXM-00001",
+            "transport ok"
+          ],
+          "passesPerRepetition": [
+            4400,
+            4400,
+            4400,
+            4400,
+            4400
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "grpc": {
+        "label": "gRPC",
+        "operation": "exams.ExamsService/GetExam",
+        "target": "grpc:3010",
+        "durationMetric": "grpc_req_duration",
+        "p50": {
+          "repetitions": 5,
+          "median": 2.414,
+          "min": 2.312,
+          "max": 2.692,
+          "spread": 0.38,
+          "samples": [
+            2.692,
+            2.414,
+            2.312,
+            2.461,
+            2.354
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 4.592,
+          "min": 3.839,
+          "max": 6.786,
+          "spread": 2.947,
+          "samples": [
+            6.786,
+            4.24,
+            4.592,
+            3.839,
+            5.717
+          ]
+        },
+        "iterationDurationP95": {
+          "repetitions": 5,
+          "median": 4.703,
+          "min": 3.938,
+          "max": 6.897,
+          "spread": 2.959,
+          "samples": [
+            6.897,
+            4.316,
+            4.703,
+            3.938,
+            5.799
+          ]
+        },
+        "checks": {
+          "names": [
+            "body is exam EXM-00001",
+            "transport ok"
+          ],
+          "passesPerRepetition": [
+            4400,
+            4400,
+            4400,
+            4400,
+            4400
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "graphql": {
+        "label": "GraphQL",
+        "operation": "POST /graphql { exam(id:) }",
+        "target": "graphql:3020",
+        "durationMetric": "http_req_duration",
+        "p50": {
+          "repetitions": 5,
+          "median": 1.967,
+          "min": 1.865,
+          "max": 2.566,
+          "spread": 0.701,
+          "samples": [
+            2.566,
+            2.017,
+            1.967,
+            1.874,
+            1.865
+          ]
+        },
+        "p95": {
+          "repetitions": 5,
+          "median": 4.072,
+          "min": 3.848,
+          "max": 5.918,
+          "spread": 2.07,
+          "samples": [
+            5.918,
+            4.046,
+            4.22,
+            3.848,
+            4.072
+          ]
+        },
+        "iterationDurationP95": {
+          "repetitions": 5,
+          "median": 4.198,
+          "min": 3.932,
+          "max": 6.002,
+          "spread": 2.07,
+          "samples": [
+            6.002,
+            4.148,
+            4.319,
+            3.932,
+            4.198
+          ]
+        },
+        "checks": {
+          "names": [
+            "body is exam EXM-00001",
+            "transport ok"
+          ],
+          "passesPerRepetition": [
+            4400,
+            4400,
+            4400,
+            4400,
+            4400
+          ],
+          "failsPerRepetition": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "comparisons": [
+      {
+        "statistic": "p50",
+        "a": "REST nível 2",
+        "b": "gRPC",
+        "medianA": 1.018,
+        "medianB": 2.414,
+        "medianDifference": 1.396,
+        "spreadA": 0.2,
+        "spreadB": 0.38,
+        "largestSpread": 0.38,
+        "indistinguishable": false,
+        "lower": "REST nível 2",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (1,396 ms) supera a maior dispersão entre as repetições (0,380 ms)."
+      },
+      {
+        "statistic": "p50",
+        "a": "REST nível 2",
+        "b": "GraphQL",
+        "medianA": 1.018,
+        "medianB": 1.967,
+        "medianDifference": 0.949,
+        "spreadA": 0.2,
+        "spreadB": 0.701,
+        "largestSpread": 0.701,
+        "indistinguishable": false,
+        "lower": "REST nível 2",
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,949 ms) supera a maior dispersão entre as repetições (0,701 ms)."
+      },
+      {
+        "statistic": "p50",
+        "a": "gRPC",
+        "b": "GraphQL",
+        "medianA": 2.414,
+        "medianB": 1.967,
+        "medianDifference": 0.447,
+        "spreadA": 0.38,
+        "spreadB": 0.701,
+        "largestSpread": 0.701,
+        "indistinguishable": true,
+        "lower": null,
+        "repetitions": 5,
+        "repetitionsWhereALower": 0,
+        "repetitionsWhereBLower": 5,
+        "claim": "gRPC e GraphQL são indistinguíveis nesta bancada em p50: a diferença de medianas (0,447 ms) não supera a maior dispersão entre as repetições (0,701 ms). gRPC ficou abaixo em 0 de 5 repetições."
+      },
+      {
+        "statistic": "p95",
+        "a": "REST nível 2",
+        "b": "gRPC",
+        "medianA": 2.354,
+        "medianB": 4.592,
+        "medianDifference": 2.238,
+        "spreadA": 1.016,
+        "spreadB": 2.947,
+        "largestSpread": 2.947,
+        "indistinguishable": true,
+        "lower": null,
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "REST nível 2 e gRPC são indistinguíveis nesta bancada em p95: a diferença de medianas (2,238 ms) não supera a maior dispersão entre as repetições (2,947 ms). REST nível 2 ficou abaixo em 5 de 5 repetições."
+      },
+      {
+        "statistic": "p95",
+        "a": "REST nível 2",
+        "b": "GraphQL",
+        "medianA": 2.354,
+        "medianB": 4.072,
+        "medianDifference": 1.718,
+        "spreadA": 1.016,
+        "spreadB": 2.07,
+        "largestSpread": 2.07,
+        "indistinguishable": true,
+        "lower": null,
+        "repetitions": 5,
+        "repetitionsWhereALower": 5,
+        "repetitionsWhereBLower": 0,
+        "claim": "REST nível 2 e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (1,718 ms) não supera a maior dispersão entre as repetições (2,070 ms). REST nível 2 ficou abaixo em 5 de 5 repetições."
+      },
+      {
+        "statistic": "p95",
+        "a": "gRPC",
+        "b": "GraphQL",
+        "medianA": 4.592,
+        "medianB": 4.072,
+        "medianDifference": 0.52,
+        "spreadA": 2.947,
+        "spreadB": 2.07,
+        "largestSpread": 2.947,
+        "indistinguishable": true,
+        "lower": null,
+        "repetitions": 5,
+        "repetitionsWhereALower": 1,
+        "repetitionsWhereBLower": 4,
+        "claim": "gRPC e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (0,520 ms) não supera a maior dispersão entre as repetições (2,947 ms). gRPC ficou abaixo em 1 de 5 repetições."
+      }
+    ],
+    "comparisonsNote": "Pares, e nao um ranking. A relacao \"indistinguivel\" NAO e transitiva: A ~ B e B ~ C nao implicam A ~ C, e uma ordenacao total dos tres estilos esconderia exatamente isso. Cada frase em `claim` sai de aggregate.ts e e a mesma que o README cita palavra por palavra — aggregate.spec.ts falha se divergirem.",
+    "notApplicable": {
+      "websocket": "O cenario A NAO SE APLICA ao WebSocket, e inventar um equivalente forcado mediria outra coisa com o nome certo. \"Ler um exame\" e uma pergunta com resposta; o canal da porta 3030 nao responde perguntas — ele empurra transicoes de estado para quem assinou (ver 04-websocket/protocol.ts: as unicas mensagens de cliente sao `subscribe` e `unsubscribe`). Simular um read-one por cima dele exigiria inventar uma mensagem de requisicao que o protocolo nao tem, e o numero resultante mediria a invencao, nao o estilo. O que o WebSocket tem e o cenario D, ja medido em ciclos em benchmark/notification/ e a ser medido em tempo na Task 3 deste plano."
+    }
+  }
+}
