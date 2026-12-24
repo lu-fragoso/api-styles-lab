@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Inject,
   NotFoundException,
   Param,
   Patch,
@@ -10,6 +11,7 @@ import {
 } from '@nestjs/common'
 import type { ExamStatus } from '@shared/domain'
 import { EXAM_STATUSES } from '@shared/domain'
+import { EXAM_STATUS_CHANGED, ExamEventEmitter } from '@shared/events/exam-events'
 import { ExamRepository } from '@shared/repositories'
 import { TRANSITIONS, withLinks, type ExamWithLinks, type Link } from './hateoas'
 
@@ -41,7 +43,17 @@ function parseLimit(value: string | undefined): number | undefined {
 
 @Controller('exams')
 export class ExamsController {
-  constructor(private readonly repo: ExamRepository) {}
+  // `@Inject` explícito em cada parâmetro, e não a dedução por
+  // `design:paramtypes`. Controller não se registra por fábrica — não há onde
+  // escrever `inject: [...]` —, então este é o único lugar onde a dependência
+  // pode ficar escrita em vez de deduzida da metadata que o transform emite.
+  // Essa metadata já derrubou este repositório uma vez: testes verdes com o
+  // servidor respondendo 500 em toda requisição, porque runtime e teste usavam
+  // transforms diferentes e a injeção entregava `undefined`.
+  constructor(
+    @Inject(ExamRepository) private readonly repo: ExamRepository,
+    @Inject(ExamEventEmitter) private readonly events: ExamEventEmitter,
+  ) {}
 
   // A superfície de filtro é a mesma do nível 2 (patientId, status, limit) de
   // propósito: o benchmark compara os dois com a mesma query, e um filtro a
@@ -88,6 +100,10 @@ export class ExamsController {
   // anuncia. A legalidade da transição é decidida por TRANSITIONS — a mesma
   // tabela que gera o link —, então o que o servidor oferece e o que ele
   // aceita não têm como divergir.
+  //
+  // É também o único lugar do repositório que muda status, e por isso o único
+  // que emite `exam.status_changed`. Se o GraphQL ganhar uma mutation de
+  // transição, ela emite igual — decisão registrada, não implementada aqui.
   @Patch(':id/status')
   updateStatus(@Param('id') id: string, @Body() body: { status?: unknown }): ExamWithLinks {
     const exam = this.repo.get(id)
@@ -109,8 +125,31 @@ export class ExamsController {
       )
     }
 
+    // Lido ANTES do `patch`. Depois dele o estado anterior não existe mais em
+    // lugar nenhum — o repositório não guarda histórico —, e um `from` colhido
+    // da leitura seguinte sairia igual ao `to`: um evento que parece plausível
+    // e não informa nada.
+    const from = exam.status
+
     const updated = this.repo.patch(id, { status })
     if (updated === undefined) throw new NotFoundException(`Exam ${id} not found`)
+
+    // Só aqui: a transição já foi aceita e já está gravada. Emitir antes de
+    // qualquer uma das recusas acima anunciaria uma mudança que não aconteceu,
+    // e um assinante não tem como desfazer o que já ouviu.
+    //
+    // `emit` não lança por causa de assinante — é contrato do emissor (Task 1)
+    // e está testado aqui também: um assinante quebrado não pode transformar
+    // um PATCH bem-sucedido em erro para o cliente. O evento tampouco entra na
+    // resposta: ele sai pelo canal de eventos, e o corpo continua sendo o
+    // mesmo recurso HATEOAS de antes.
+    this.events.emit({
+      type: EXAM_STATUS_CHANGED,
+      examId: updated.id,
+      from,
+      to: updated.status,
+    })
+
     return withLinks(updated)
   }
 }
