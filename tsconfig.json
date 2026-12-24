@@ -20,6 +20,7 @@
     "01-rest/**/*",
     "02-grpc/**/*",
     "03-graphql/**/*",
+    "04-websocket/**/*",
     "benchmark/**/*",
     "tools/**/*",
     "vitest.config.ts"

@@ -13,6 +13,7 @@
     "start:rest:3": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 01-rest/nivel-3/main.ts",
     "start:grpc": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 02-grpc/main.ts",
     "start:graphql": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 03-graphql/main.ts",
+    "start:websocket": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 04-websocket/main.ts",
     "benchmark:payload": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register benchmark/payload/run.ts",
     "benchmark:roundtrips": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register benchmark/roundtrips/run.ts"
   },
