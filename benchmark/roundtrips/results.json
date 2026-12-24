@@ -1,0 +1,203 @@
+{
+  "scenario": {
+    "note": "Os dois lados derivam do mesmo id de exame e a guarda assertSameComposedView recusa a medicao se eles enxergarem historicos diferentes. O alvo precisa ter result (senao a travessia reportedBy nao existe) e ser o exame mais recente do paciente (senao a exclusao do proprio exame nao e exercitada).",
+    "examId": "EXM-00184",
+    "patientId": "PAT-0004",
+    "requesterCrm": "CRM-10003",
+    "reportedByCrm": "CRM-10000",
+    "previousExamIds": [
+      "EXM-00164",
+      "EXM-00144",
+      "EXM-00124"
+    ],
+    "graphqlQuery": "{\n  exam(id: \"EXM-00184\") {\n    id\n    status\n    result { values { key value } notes reportedBy { crm name } }\n    patient { id name insurance }\n    requester { crm name }\n    previousExams(limit: 3) { id requestedAt }\n  }\n}"
+  },
+  "httpRoundtrips": {
+    "note": "Requisicoes HTTP executadas de verdade contra servidores em processo e contadas uma a uma. \"Ida e volta\" aqui e CONTAGEM, nao tempo: os repositorios sao em memoria e nao ha rede real nem latencia envolvida.",
+    "rest": 5,
+    "graphql": 1,
+    "restRequests": [
+      {
+        "request": "GET /exams/EXM-00184",
+        "bytes": 252
+      },
+      {
+        "request": "GET /patients/PAT-0004",
+        "bytes": 101
+      },
+      {
+        "request": "GET /practitioners/CRM-10003",
+        "bytes": 68
+      },
+      {
+        "request": "GET /practitioners/CRM-10000",
+        "bytes": 74
+      },
+      {
+        "request": "GET /exams?patientId=PAT-0004",
+        "bytes": 2547
+      }
+    ],
+    "graphqlRequests": [
+      {
+        "request": "POST /graphql",
+        "bytes": 500
+      }
+    ]
+  },
+  "sameDataGuard": {
+    "note": "Se estes dois conjuntos divergirem, a medicao compara dados diferentes e credita a diferenca ao protocolo. A guarda lanca em vez de publicar.",
+    "restPatientId": "PAT-0004",
+    "graphqlPatientId": "PAT-0004",
+    "restPreviousExamIds": [
+      "EXM-00164",
+      "EXM-00144",
+      "EXM-00124"
+    ],
+    "graphqlPreviousExamIds": [
+      "EXM-00164",
+      "EXM-00144",
+      "EXM-00124"
+    ],
+    "match": true
+  },
+  "historyWindow": {
+    "note": "O nivel 2 nao tem parametro de ordenacao, entao o cliente REST busca o historico inteiro do paciente e ordena localmente. A alternativa (?limit=4) devolveria os exames mais ANTIGOS, porque ExamRepository.list corta em ordem de insercao — ela foi executada e seus ids ficam gravados abaixo.",
+    "strategy": "full history, sorted on the client",
+    "examsReturned": 10,
+    "examsUsed": 3,
+    "overFetchedExams": 6,
+    "rejectedAlternativeRequest": "GET /exams?patientId=PAT-0004&limit=4",
+    "rejectedAlternativeIds": [
+      "EXM-00004",
+      "EXM-00024",
+      "EXM-00044",
+      "EXM-00064"
+    ],
+    "rejectedAlternativeMatchesGraphql": false
+  },
+  "repositoryCalls": {
+    "note": "total conta chamadas de metodo; rows conta as linhas que elas devolveram. O DataLoader derruba o primeiro e, nesta persistencia, SOBE o segundo: os repositorios em memoria nao tem busca em lote por ids, entao a unica leitura que responde N chaves numa chamada e list(), que le a colecao inteira. Num repositorio SQL o lote seria um WHERE id IN (...) e esse custo nao existiria.",
+    "composedView": {
+      "rest": {
+        "total": 5,
+        "rows": 14,
+        "byMethod": {
+          "ExamRepository.get": 1,
+          "ExamRepository.list": 1,
+          "PatientRepository.get": 1,
+          "PractitionerRepository.get": 2
+        }
+      },
+      "graphqlWithoutLoader": {
+        "total": 5,
+        "rows": 14,
+        "byMethod": {
+          "ExamRepository.get": 1,
+          "ExamRepository.list": 1,
+          "PatientRepository.get": 1,
+          "PractitionerRepository.get": 2
+        }
+      },
+      "graphqlWithLoader": {
+        "total": 4,
+        "rows": 226,
+        "byMethod": {
+          "ExamRepository.get": 1,
+          "ExamRepository.list": 1,
+          "PatientRepository.list": 1,
+          "PractitionerRepository.list": 1
+        }
+      }
+    },
+    "listWithNestedPatient": {
+      "note": "Uma travessia por item da resposta: e aqui que o N+1 aparece como 1 + N.",
+      "query": "{ exams(limit: 50) { id patient { name } } }",
+      "examsRequested": 50,
+      "distinctPatients": 20,
+      "graphqlWithoutLoader": {
+        "total": 51,
+        "rows": 100,
+        "byMethod": {
+          "ExamRepository.list": 1,
+          "PatientRepository.get": 50
+        }
+      },
+      "graphqlWithLoader": {
+        "total": 2,
+        "rows": 70,
+        "byMethod": {
+          "ExamRepository.list": 1,
+          "PatientRepository.list": 1
+        }
+      }
+    },
+    "perRequestIsolation": {
+      "note": "Duas requisicoes seguidas contra o mesmo servidor com loader. Contagens iguais significam cache por requisicao; a segunda menor significaria um DataLoader de processo, servindo dado obsoleto e inflando o ganho medido.",
+      "firstRequest": {
+        "total": 4,
+        "rows": 226,
+        "byMethod": {
+          "ExamRepository.get": 1,
+          "ExamRepository.list": 1,
+          "PatientRepository.list": 1,
+          "PractitionerRepository.list": 1
+        }
+      },
+      "secondRequest": {
+        "total": 4,
+        "rows": 226,
+        "byMethod": {
+          "ExamRepository.get": 1,
+          "ExamRepository.list": 1,
+          "PatientRepository.list": 1,
+          "PractitionerRepository.list": 1
+        }
+      },
+      "identical": true
+    }
+  },
+  "bytes": {
+    "note": "So o corpo das respostas: sem cabecalho HTTP de nenhum dos dois lados, como na medicao de payload. Os vieses correm nos dois sentidos e estao quantificados nos campos abaixo.",
+    "rest": 3042,
+    "restByRequest": [
+      {
+        "request": "GET /exams/EXM-00184",
+        "bytes": 252
+      },
+      {
+        "request": "GET /patients/PAT-0004",
+        "bytes": 101
+      },
+      {
+        "request": "GET /practitioners/CRM-10003",
+        "bytes": 68
+      },
+      {
+        "request": "GET /practitioners/CRM-10000",
+        "bytes": 74
+      },
+      {
+        "request": "GET /exams?patientId=PAT-0004",
+        "bytes": 2547
+      }
+    ],
+    "graphql": 500,
+    "ratio": 0.1644,
+    "restIfHistoryWereThree": 1255,
+    "missingSortOverheadBytes": 1787,
+    "restWithOnlyRequestedFields": 485,
+    "unrequestedFieldOverheadBytes": 770,
+    "graphqlReserialized": 490,
+    "graphqlWithMapValues": 474,
+    "pairListOverheadBytes": 16,
+    "graphqlEnvelopeBytes": 9,
+    "graphqlTrailingNewlineBytes": 1
+  },
+  "environment": {
+    "node": "v24",
+    "graphql": "16.15.0",
+    "apolloServer": "5.5.5",
+    "dataloader": "2.2.3"
+  }
+}
