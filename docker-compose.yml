@@ -1,5 +1,5 @@
 services:
-  # Só este serviço declara `build:`. Os outros quatro apontam para a mesma
+  # Só este serviço declara `build:`. Os outros cinco apontam para a mesma
   # `image:` sem `build:` próprio — assim o Compose builda uma única vez.
   #
   # A alternativa óbvia (os cinco com `build: .` + a mesma `image:`) foi
@@ -12,10 +12,12 @@ services:
   # padrão). A falha não é exclusiva do modo bake — `COMPOSE_BAKE=false` foi
   # cogitado como correção mais simples e descartado por ser, na prática,
   # pior (3/3 falhas), então não foi adotado nem como alternativa condicional.
-  # O quinto serviço (gRPC) só foi acrescentado depois dessa decisão, mas
-  # segue a mesma topologia — não foi reavaliado sob concorrência de cinco.
+  # O quinto serviço (gRPC) e o sexto (GraphQL) só foram acrescentados depois
+  # dessa decisão, mas seguem a mesma topologia — a disputa de tag nunca foi
+  # reavaliada sob concorrência de cinco ou seis builds, e não precisa ser:
+  # com um dono só do `build:`, não existe concorrência para reavaliar.
   #
-  # Custo desta solução: os quatro serviços abaixo dependem de `rest-nivel-0`
+  # Custo desta solução: os cinco serviços abaixo dependem de `rest-nivel-0`
   # via `depends_on`. Duas consequências a ter em mente:
   #   1. `docker compose up rest-nivel-2` sozinho também sobe o `rest-nivel-0`
   #      e ocupa a porta 3000, mesmo que ninguém tenha pedido esse serviço.
@@ -57,5 +59,15 @@ services:
     image: api-styles-lab:local
     command: yarn start:grpc
     ports: ["3010:3010"]
+    depends_on:
+      - rest-nivel-0
+
+  # Endpoint único `POST /graphql` na 3020. O servidor lê `schema.graphql` do
+  # disco no boot (`typePaths`), então ele só sobe porque o `Dockerfile` copia
+  # `03-graphql/` inteiro — a mesma dependência de runtime que o `.proto` tem.
+  graphql:
+    image: api-styles-lab:local
+    command: yarn start:graphql
+    ports: ["3020:3020"]
     depends_on:
       - rest-nivel-0

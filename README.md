@@ -3,7 +3,7 @@
 [![CI](https://github.com/lu-fragoso/api-styles-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/lu-fragoso/api-styles-lab/actions/workflows/ci.yml)
 
 > O mesmo recurso exposto em quatro estilos de API, medido lado a lado.
-> **Status:** REST implementado nos quatro níveis de Richardson; gRPC implementado, com a primeira medição de payload versionada. GraphQL, WebSocket e o benchmark de latência em k6 pendentes.
+> **Status:** REST implementado nos quatro níveis de Richardson, gRPC e GraphQL implementados, com duas medições versionadas — bytes de payload e idas e voltas da visão composta. WebSocket e o benchmark de latência em k6 pendentes.
 
 ## A decisão que este repositório investiga
 
@@ -19,7 +19,7 @@ Escolhido porque cada estilo tem um fluxo em que genuinamente vence e outro em q
 |---|---|---|
 | Ler / listar exames | **REST** | Recurso identificável por URL; CRUD puro |
 | Solicitar exame | **gRPC** | É um comando, não um recurso; contrato forte |
-| Visão composta: exame + paciente + médico + 3 anteriores | **GraphQL** | REST exige ~6 idas e voltas; GraphQL resolve em uma |
+| Visão composta: exame + paciente + médico + 3 anteriores | **GraphQL** | REST nível 2 exige **5** idas e voltas — medido, não estimado; GraphQL resolve em uma |
 | "Resultado ficou pronto" | **WebSocket** | O servidor empurra; o cliente não fica perguntando |
 
 Um recurso só, quatro fluxos, quatro vencedores diferentes.
@@ -36,7 +36,7 @@ Este é o ponto mais importante do repositório. Se cada implementação tiver s
 |---|---|---|---|
 | `01-rest/` | REST sobre HTTP | **Implementado** | Os quatro níveis do **Modelo de Maturidade de Richardson** — do nível 0 (sem convenção de URL) ao nível 3 (HATEOAS), cada nível num subdiretório |
 | `02-grpc/` | RPC | **Implementado** | Contrato em Protocol Buffers sobre HTTP/2 — mesmo domínio e repositório dos quatro níveis REST, servido na porta 3010 |
-| `03-graphql/` | GraphQL | Pendente | Schema com tipos aninhados; o cliente define a forma da resposta |
+| `03-graphql/` | GraphQL | **Implementado** | Contrato schema-first em SDL (`03-graphql/schema.graphql`) servido na porta 3020 — o cliente define a forma da resposta e a visão composta inteira cabe numa requisição. É também onde o **N+1** aparece, medido com e sem DataLoader |
 | `04-websocket/` | WebSocket | Pendente | Canal full-duplex sobre uma única conexão TCP |
 
 ## Como a decisão será medida
@@ -54,7 +54,7 @@ Métricas: latência **p50 e p95**, bytes trafegados, número de round-trips, us
 
 O cenário C é o que carrega o repositório — é onde a diferença deixa de ser percentual e vira ordem de grandeza.
 
-Os resultados ficam versionados em `benchmark/`, com o script que os gerou — a primeira medição (bytes serializados, Protobuf contra JSON) está em [`benchmark/payload/`](benchmark/payload/README.md). Resultado sem script reproduzível não é medição, é alegação.
+Os resultados ficam versionados em `benchmark/`, com o script que os gerou. Duas medições já estão publicadas: a primeira (bytes serializados, Protobuf contra JSON) em [`benchmark/payload/`](benchmark/payload/README.md) e a segunda (idas e voltas do cenário C, REST contra GraphQL, com o N+1 que o GraphQL cobra em troca) em [`benchmark/roundtrips/`](benchmark/roundtrips/README.md). Resultado sem script reproduzível não é medição, é alegação.
 
 ### Primeiro número
 
@@ -144,6 +144,96 @@ Reproduzir: `yarn benchmark:payload` — o CI roda este comando e falha se o
 que não está medido e cada ressalva acima, uma a uma, em
 [`benchmark/payload/README.md`](benchmark/payload/README.md).
 
+### Segundo número
+
+A segunda medição versionada: quantas requisições a visão composta do cenário
+C custa em cada estilo, e o que o GraphQL cobra em troca. Até esta medição
+existir, a tabela lá em cima dizia "REST exige **~6** idas e voltas" — uma
+estimativa publicada antes de o GraphQL existir neste repositório. O número
+medido é **5**, e é por isso que a tabela mudou.
+
+**A conclusão, em três linhas:** o REST nível 2 precisa de **5 requisições**
+onde o GraphQL precisa de **1**, e devolve **3.042 bytes** contra **500** —
+razão **0,1644**, ou **6,1× mais bytes**. Mas **1.787 daqueles 3.042 bytes —
+59%** — existem porque o nível 2 não tem parâmetro de ordenação, não porque
+são REST: descontados os dois vieses, o REST entregaria **485 bytes** contra
+os **500** do GraphQL. O custo que corre no sentido contrário é o **N+1**:
+uma listagem de 50 exames pedindo o paciente de cada um custa **51 chamadas**
+ao repositório, **2** com um DataLoader por requisição.
+
+| Visão composta | REST nível 2 | GraphQL |
+|---|---|---|
+| Requisições | **5** | **1** |
+| Bytes de resposta | **3.042** | **500** |
+
+As 5 não foram lidas do código nem estimadas: são o comprimento da lista de
+requisições de fato executadas contra servidores de verdade, e o
+`results.json` guarda a lista inteira com os bytes de cada uma. Os dois lados
+derivam do **mesmo id de exame** e as duas respostas são comparadas campo a
+campo antes de qualquer número ser publicado — se os dois enxergassem
+históricos diferentes, a medição lança em vez de publicar.
+
+O resto desta seção são as ressalvas que sustentam aqueles números. Como na
+primeira medição, elas vêm depois da conclusão de propósito, e nenhuma delas
+é opcional.
+
+**A maior delas desmonta a maior parte da vantagem de bytes, e não é sobre
+REST.** O nível 2 não consegue expressar "os 3 exames mais recentes deste
+paciente" — ele não tem parâmetro de ordenação. Então o cliente busca o
+histórico inteiro do paciente (**10 exames para usar 3**, 6 de desperdício) e
+ordena localmente, duplicando no cliente uma regra que é do servidor. Isso
+sozinho responde por **1.787 bytes**. O over-fetching — campos que o cliente
+não pediu —, medido sobre a linha de base já corrigida do primeiro viés,
+responde por outros **770**. O que sobra é uma resposta REST de **485 bytes**
+com só os campos pedidos e só os 3 exames, contra **500** do GraphQL. Os
+6,1× são reais como custo que o cliente paga hoje, e **não** são uma
+propriedade do estilo REST.
+
+O caminho óbvio para evitar o histórico inteiro, `?limit=4`, foi **executado**
+e descartado com os ids gravados: ele devolve os quatro exames mais
+**antigos**, porque o repositório corta em ordem de inserção. Medi-lo contra
+os três mais recentes do GraphQL compararia dados diferentes e creditaria ao
+protocolo uma diferença que é de ordenação.
+
+No único sentido contrário, o GraphQL paga **16 bytes** por `result.values`
+ser uma lista de pares `{key, value}` em vez de um mapa. É o preço da decisão
+de modelagem registrada no `schema.graphql` — um escalar JSON customizado
+seria mais barato e abriria um buraco no sistema de tipos. Medido, não
+escondido.
+
+**O que o GraphQL cobra em troca é o N+1.** A travessia `Exam.patient` roda
+uma vez por exame da resposta, não uma vez por requisição:
+
+| `{ exams(limit: 50) { id patient { name } } }` | Chamadas ao repositório | Linhas lidas |
+|---|---|---|
+| Sem DataLoader | **51** (1 + 50) | 100 |
+| Com DataLoader | **2** | 70 |
+
+São 50 chamadas para **20 pacientes distintos** — a travessia não sabe que já
+viu aquele paciente. O ganho de rede vem do estilo; o conserto do servidor
+não vem junto, é uma camada explícita de batching que alguém precisa
+escrever. Tanto que o servidor publicado na 3020 roda **sem** ela de
+propósito: `03-graphql/loaders.ts` existe, é medido, e a decisão de qual dos
+dois servir fica tomada à vista em vez de escondida.
+
+**E a ressalva que contraria a conclusão fácil:** na visão composta, o
+DataLoader derruba as chamadas de **5 para 4** e **sobe as linhas lidas de 14
+para 226**. Não é defeito do loader, é desta persistência — os repositórios
+em memória não têm busca em lote por ids, então a única leitura capaz de
+responder N chaves numa chamada é `list()`, que varre a coleção inteira. Num
+repositório SQL o lote seria um `WHERE id IN (...)` e esse custo não
+existiria. A *direção* do achado (batching elimina o N+1) é robusta; a
+*magnitude em linhas* é artefato desta persistência, exatamente como o
+`gzipRatio` da primeira medição é um teto otimista por causa do seed
+sintético.
+
+Reproduzir: `yarn benchmark:roundtrips` — o CI roda este comando e falha se o
+`results.json` versionado ficar desatualizado, como já faz com o da primeira
+medição. Método, escopo do que não está medido — **"ida e volta" aqui é
+contagem, não tempo**: repositórios em memória, servidores em processo,
+nenhum RTT — e cada ressalva acima, uma a uma, em
+[`benchmark/roundtrips/README.md`](benchmark/roundtrips/README.md).
+
 ## A decisão registrada
 
 O veredito **ficará** em `docs/adr-001-escolha-de-estilo-de-api.md` (ainda não escrito — ver o roadmap), no formato ADR: contexto, opções consideradas, escolha, e **o que foi abandonado ao escolher**. Esta última parte é a que normalmente falta — e é a única que prova que houve trade-off e não preferência. Ele vem depois do benchmark de latência, porque metade do argumento depende daqueles números.
@@ -163,11 +253,12 @@ Este lab é a **fundação de evidência** do [`hospital-integration`](../hospit
 - [x] `shared/` — domínio do exame e seed de dados, usados pelos quatro estilos
 - [x] `01-rest` — níveis 0 a 3 de Richardson
 - [x] `02-grpc` — contrato `.proto` e servidor, com a primeira medição (payload) versionada
-- [ ] `03-graphql` — schema e resolvers
+- [x] `03-graphql` — schema SDL, resolvers e DataLoader, servindo na 3020
+- [x] `benchmark/roundtrips` — a segunda medição: idas e voltas do cenário C e o N+1, versionada
 - [ ] `04-websocket` — canal de eventos
 - [ ] `benchmark/` — os 4 cenários em k6, com resultados versionados
 - [ ] `docs/adr-001` — decisão final
-- [x] `docker-compose.yml` — subir tudo com um comando, cinco serviços (quatro REST + gRPC)
+- [x] `docker-compose.yml` — subir tudo com um comando, seis serviços (quatro REST + gRPC + GraphQL)
 
 ## Explicitamente fora de escopo
 
@@ -187,16 +278,17 @@ yarn install
 docker compose up --build
 ```
 
-Sobem cinco serviços simultaneamente — os quatro níveis de maturidade REST
-e o gRPC:
+Sobem **seis** serviços simultaneamente — os quatro níveis de maturidade
+REST, o gRPC e o GraphQL:
 
-| Nível | Porta | Característica |
+| Serviço | Porta | Característica |
 |---|---|---|
-| 0 | 3000 | Endpoint único (`POST /api`); HTTP como túnel, a ação vai no body |
-| 1 | 3001 | Recursos com URL própria (`/exams/list`, `/exams/get`); verbo único (POST) |
-| 2 | 3002 | Verbos HTTP e códigos de status corretos (GET/POST/PUT/PATCH/DELETE) |
-| 3 | 3003 | HATEOAS: cada exame expõe `_links` com as transições de estado disponíveis — e todo link anunciado resolve |
+| REST nível 0 | 3000 | Endpoint único (`POST /api`); HTTP como túnel, a ação vai no body |
+| REST nível 1 | 3001 | Recursos com URL própria (`/exams/list`, `/exams/get`); verbo único (POST) |
+| REST nível 2 | 3002 | Verbos HTTP e códigos de status corretos (GET/POST/PUT/PATCH/DELETE) |
+| REST nível 3 | 3003 | HATEOAS: cada exame expõe `_links` com as transições de estado disponíveis — e todo link anunciado resolve |
 | gRPC | 3010 | Contrato Protocol Buffers (`02-grpc/exams.proto`); três métodos — `GetExam`, `ListExams`, `RequestExam` |
+| GraphQL | 3020 | Contrato SDL (`03-graphql/schema.graphql`); endpoint único `POST /graphql`, e a forma da resposta é do cliente |
 
 Para subir um nível só, sem Docker:
 
@@ -262,4 +354,62 @@ nenhum. É essa a assimetria que responde por ~22% da diferença medida
 acima — e o mesmo `GET /exams/EXM-00001` no nível 2 do REST devolve
 `"completedAt":null,"result":null` por extenso.
 
-Testes: `yarn test` (97 testes)
+O GraphQL sobe junto na 3020, num endpoint único — `POST /graphql`, sem URL
+por recurso e com um verbo só. A query abaixo é a visão composta inteira do
+cenário C: o exame, o paciente, quem pediu, quem laudou e os três exames
+anteriores do mesmo paciente. É a requisição que o benchmark conta como 1
+contra as 5 do REST:
+
+```bash
+yarn start:graphql   # http://localhost:3020/graphql, sem Docker
+
+curl -s -X POST http://localhost:3020/graphql \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"{ exam(id: \"EXM-00184\") { id status result { values { key value } notes reportedBy { crm name } } patient { id name insurance } requester { crm name } previousExams(limit: 3) { id requestedAt } } }"}'
+```
+
+A resposta — formatada aqui para leitura; no fio ela vem numa linha só, e são
+exatamente os **500 bytes** que a medição conta:
+
+```json
+{
+  "data": {
+    "exam": {
+      "id": "EXM-00184",
+      "status": "COMPLETED",
+      "result": {
+        "values": [{ "key": "tsh", "value": 4 }],
+        "notes": null,
+        "reportedBy": { "crm": "CRM-10000", "name": "Practitioner 1" }
+      },
+      "patient": {
+        "id": "PAT-0004",
+        "name": "Patient 4",
+        "insurance": "SulAmerica"
+      },
+      "requester": { "crm": "CRM-10003", "name": "Practitioner 4" },
+      "previousExams": [
+        { "id": "EXM-00164", "requestedAt": "2026-06-13T00:00:00.000Z" },
+        { "id": "EXM-00144", "requestedAt": "2026-05-24T00:00:00.000Z" },
+        { "id": "EXM-00124", "requestedAt": "2026-05-04T00:00:00.000Z" }
+      ]
+    }
+  }
+}
+```
+
+Repare no que **não** está ali, como no gRPC acima — mas por outro motivo:
+não há `patientId` nem `requesterCrm`. Eles não existem no schema. Num grafo
+o que existe é a aresta, e quem quer o id pede `patient { id }` — foi o que
+esta query fez. Repare também em `values`: é uma lista de pares `{key,
+value}` e não um mapa, porque GraphQL não tem `map<string, double>` — a
+escolha e os 16 bytes que ela custa estão em
+[`docs/dominio.md`](docs/dominio.md).
+
+E repare no que está **em volta**: `"data"`. Em GraphQL o código de status
+HTTP deixa de ser o canal de erro — um erro de regra de negócio volta com
+**HTTP 200** e um array `errors` no corpo. O contraste medido com o `400` do
+REST e o `INVALID_ARGUMENT` do gRPC está em
+[`docs/dominio.md`](docs/dominio.md), na seção "O contrato GraphQL".
+
+Testes: `yarn test` (154 testes)

@@ -21,13 +21,22 @@ COPY 01-rest ./01-rest
 # pasta inteira, o serviço gRPC morre no boot com
 # "ENOENT: no such file or directory, open '.../exams.proto'".
 COPY 02-grpc ./02-grpc
+# Mesma natureza do .proto, e não é analogia: `03-graphql/schema.graphql` é
+# lido do disco quando o servidor SOBE, por `typePaths` em app.module.ts.
+# Omitir esta linha não quebra o build — ele passa inteiro, verde — e quebra o
+# `listen` com "ENOENT: no such file or directory, open '.../schema.graphql'".
+# Um build verde aqui não é prova de que o serviço responde; a prova é uma
+# query contra a 3020.
+COPY 03-graphql ./03-graphql
 # benchmark/ não roda em nenhum serviço do compose, mas yarn benchmark:payload
-# precisa existir dentro da imagem para ser reproduzível a partir dela —
-# mesma lógica do .proto: o script lê shared/ e 02-grpc/ em runtime.
+# e yarn benchmark:roundtrips precisam existir dentro da imagem para serem
+# reproduzíveis a partir dela — mesma lógica do .proto: os scripts leem
+# shared/, 01-rest/, 02-grpc/ e 03-graphql/ em runtime.
 COPY benchmark ./benchmark
 # tools/ carrega o require hook do swc (tools/swc-register.cjs e
-# tools/swc-options.cjs) usado pelos scripts start:rest:* e start:grpc —
-# sem esta camada o container morre no boot com "Cannot find module".
+# tools/swc-options.cjs) usado pelos scripts start:rest:*, start:grpc e
+# start:graphql — sem esta camada o container morre no boot com
+# "Cannot find module".
 COPY tools ./tools
 
 CMD ["yarn", "start:rest:2"]

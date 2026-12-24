@@ -170,3 +170,206 @@ forte do gRPC é forte sobre **forma** (nenhum cliente consegue mandar um
 `status` num pedido de criação); sobre **conteúdo obrigatório** ele não é
 melhor que o JSON validado à mão. Está registrado aqui para não virar uma
 afirmação mais larga do que o código sustenta.
+
+## O contrato GraphQL
+
+`03-graphql/schema.graphql` expõe o mesmo domínio e os mesmos três
+repositórios que os quatro níveis REST e o gRPC — de novo, o que muda é o
+transporte e a superfície, não os dados. A diferença de forma salta à vista:
+não há superfície por operação. Um endpoint só (`POST /graphql`), um verbo
+só, e a forma da resposta escolhida pelo cliente dentro da própria
+requisição.
+
+| Entrada | Argumentos | Natureza |
+|---|---|---|
+| `Query.exam` | `id: ID!` | Leitura, por identificador — retorno **nullable** |
+| `Query.exams` | `patientId`, `status`, `limit` — todos opcionais | Leitura, com filtro |
+| `Mutation.requestExam` | `input: RequestExamInput!` | Comando — retorno **não-nullable** |
+
+A superfície de filtro de `exams` é palavra por palavra a mesma do nível 2 e
+a do `ListExams` do gRPC. Isso não é simetria estética: a medição de idas e
+voltas compara os transportes sobre a mesma visão, e uma superfície
+divergente creditaria ao protocolo uma diferença que é de API.
+
+O que o GraphQL acrescenta não é uma operação — são as **travessias**:
+`Exam.patient`, `Exam.requester`, `ExamResult.reportedBy` e
+`Exam.previousExams`. São elas que fazem a visão composta caber numa
+requisição só, e é por elas que o estilo cobra o que cobra.
+
+### Três decisões de modelagem, e o que cada uma custa
+
+**1. `Exam` não tem `patientId` nem `requesterCrm`.** Chave estrangeira é um
+detalhe de armazenamento. Num grafo, o que existe é a **aresta**: quem quer o
+id do paciente pede `patient { id }` e quem quer o nome pede
+`patient { name }` — a mesma travessia, custo diferente, escolha do cliente.
+O REST e o Protobuf expõem os dois campos como parte do recurso, e é por isso
+que um cliente REST que só queria o nome de quem laudou recebe um CRM e
+precisa de outra requisição para trocá-lo por um nome. A diferença é de
+modelagem, não de transporte, e é o ponto do estilo.
+
+O custo fica do lado de dentro: os resolvers de campo precisam das duas
+chaves para fazer a travessia. Daí `graphql-types.ts` ter **dois** tipos —
+`ExamSource`, o que trafega entre resolvers e carrega `patientId` e
+`requesterCrm`, e `ExamGraphql`, o que o cliente vê. Um tipo só, com os dois
+campos opcionais, mentiria para os dois lados.
+
+**2. `result.values` é `[ResultValue!]!`, uma lista de pares — não um escalar
+`JSON` customizado.** GraphQL não tem o `map<string, double>` do Protobuf. A
+alternativa seria declarar um escalar próprio, e um escalar próprio é um
+buraco no sistema de tipos: o cliente volta a não saber a forma do que
+recebe, que é exatamente o que um contrato existe para evitar. A lista de
+pares é mais verbosa no fio e honesta no contrato.
+
+E o quanto ela é mais verbosa **está medido**, não estimado: **16 bytes** na
+visão composta do cenário C (`bytes.pairListOverheadBytes`, em
+`benchmark/roundtrips/results.json`). É o único viés daquela medição que
+corre contra o GraphQL, e publicá-lo é o que impede a medição de listar só os
+vieses convenientes.
+
+**3. `exam(id:)` é nullable; `requestExam` não é.** A assimetria é
+deliberada, e é o **tipo** que a implementa.
+
+Em GraphQL, a ausência de um recurso não é um erro — é um valor. Um exame que
+não existe devolve `data.exam: null`, com `errors` ausente e HTTP 200, e o
+resolver não lança: lançar faria `errors` carregar um 404 disfarçado e
+obrigaria todo cliente a tratar "não achei" como falha. Já um comando que não
+pode ser executado é erro de verdade, e `Mutation.requestExam: Exam!` é o que
+força isso a aparecer — um retorno não-nullable não tem onde pôr um `null`,
+então o erro **precisa** sair pelo array `errors`.
+
+Os dois casos, capturados de um servidor rodando na 3020:
+
+```
+{ exam(id: "EXM-99999") { id } }
+HTTP 200   {"data":{"exam":null}}
+
+mutation { requestExam(input: {patientId: "", requesterCrm: "CRM-10000", type: GLUCOSE}) { id } }
+HTTP 200   {"errors":[{"message":"patientId must not be empty",
+                       "extensions":{"code":"BAD_USER_INPUT"}}],"data":null}
+```
+
+### Não há valor sentinela — o contraste direto com o `UNSPECIFIED`
+
+A seção do `UNSPECIFIED` acima descreve uma regra que o Protocol Buffers 3
+**impõe**: todo enum precisa de um valor zero. É por isso que o `.proto`
+carrega `EXAM_STATUS_UNSPECIFIED` e `EXAM_TYPE_UNSPECIFIED` — dois valores
+que existem para a **codificação**, não para o domínio. Nenhum exame deste
+lab tem status "não especificado", e `shared/domain/exam.ts` não tem esse
+valor. A consequência prática é código: o mapeamento precisa de um caso
+especial para o sentinela (`fromProtoType` lança, com mensagem própria) e o
+controller precisa de duas checagens onde uma bastaria.
+
+O schema GraphQL não tem nada disso:
+
+```graphql
+enum ExamStatus { REQUESTED  COLLECTED  IN_ANALYSIS  COMPLETED }
+```
+
+Quatro valores, os mesmos quatro de `EXAM_STATUSES`, e **nenhum** deles
+existe por causa da codificação. GraphQL tem ausência de verdade: um
+argumento nullable que não foi mandado é ausente, e o resolver recebe
+`undefined` — não um zero que ele precise interpretar. `fromGraphqlStatus`
+lança para um nome desconhecido, como o par do Protobuf, mas **não tem caso
+de sentinela**, porque não há sentinela a tratar.
+
+A diferença não é de conforto. No Protobuf, "listar sem filtro de status" e
+"listar com `status` mandado no valor zero" só são distinguíveis porque
+alguém escreveu `optional` naquele campo; sem o `optional`, as duas intenções
+chegam idênticas ao servidor, e a mais comum delas cairia no mapeamento que
+lança. Em GraphQL o campo ausente é ausente por construção, e não há decisão
+a tomar.
+
+**A mesma moeda tem outro lado, e ele é do Protobuf.** O sentinela é o preço
+de uma codificação que não gasta um bit para dizer que o campo está presente
+— e é essa mesma codificação que omite `completedAt` e `result` de graça
+quando o exame não está completo, de onde vêm ~22% da vantagem de bytes
+medida em `benchmark/payload/`. O JSON que o GraphQL devolve emite
+`"notes":null` por extenso, como o JSON do REST. Nenhum dos dois estilos
+ganha nos dois lugares.
+
+### O código de status HTTP deixa de ser o canal de erro
+
+Esta é a diferença mais consequente entre GraphQL e os outros dois estilos
+para quem escreve o **cliente**. A tabela abaixo foi capturada de um servidor
+rodando na 3020, não deduzida da documentação do Apollo:
+
+| Requisição | HTTP | Corpo |
+|---|---|---|
+| Exame inexistente | **200** | `{"data":{"exam":null}}` — sem `errors` |
+| `exams(limit: -1)` — erro no resolver | **200** | `errors` com `BAD_USER_INPUT` e `"data":null` |
+| `requestExam` com `patientId` vazio | **200** | `errors` com `BAD_USER_INPUT` e `"data":null` |
+| Campo que não existe no schema | **400** | `errors` com `GRAPHQL_VALIDATION_FAILED`, **sem a chave `data`** |
+| Query com erro de sintaxe | **400** | `errors` com `GRAPHQL_PARSE_FAILED`, **sem a chave `data`** |
+
+Duas consequências, as duas armadilhas de verdade:
+
+1. **Um cliente que ramifica no código de status trata erro de negócio como
+   sucesso.** O mesmo erro, nos três transportes, com a mesma mensagem e três
+   canais diferentes — executado contra os três servidores, não deduzido:
+
+   | Transporte | Requisição | O que volta |
+   |---|---|---|
+   | REST nível 2 | `GET /exams?limit=-1` | **HTTP 400** — `{"message":"invalid limit: -1",...}` |
+   | gRPC | `ListExams({limit: -1})` | **`INVALID_ARGUMENT`** (código 3) — `invalid limit: -1` |
+   | GraphQL | `{ exams(limit: -1) { id } }` | **HTTP 200** — `errors[0].extensions.code` = `BAD_USER_INPUT` |
+
+   Nos dois primeiros o canal de erro é o do transporte, e um
+   `if (!response.ok)` — ou o `catch` do stub gRPC — funciona. Em GraphQL ele
+   não funciona: o canal é o corpo, e quem não lê `errors` não viu o erro.
+
+2. **A linha divisória não é "erro de negócio contra erro de transporte" —
+   é "o servidor chegou a executar a query".** Erro de sintaxe e campo
+   inexistente são recusados antes de qualquer resolver rodar: não houve
+   execução, logo não há `data`, e aí sim o Apollo usa o 400. Um cliente que
+   escreve `(await response.json()).data.exam` quebra com `TypeError` nesses
+   dois casos — a chave `data` **não existe no corpo**, ela não é `null`.
+
+O que o cliente deve ramificar é `extensions.code`, nunca a mensagem: é o
+equivalente GraphQL do `INVALID_ARGUMENT` do gRPC e do `400` do REST, e é o
+que `03-graphql/exams.resolver.spec.ts` assegura. A mensagem é para humanos e
+pode mudar entre versões do Apollo.
+
+### O que o contrato GraphQL ainda não garante
+
+Na mesma linha da seção equivalente do gRPC, e pelo mesmo motivo: as seções
+acima argumentam a favor dele.
+
+**O N+1 é propriedade do estilo, não um defeito desta implementação.** A
+travessia `Exam.patient` é resolvida uma vez por exame da resposta, não uma
+vez por requisição — é assim que a execução de GraphQL funciona, e não há
+nada no SDL que possa dizer outra coisa. Medido: uma listagem de 50 exames
+pedindo `patient { name }` custa **51** chamadas ao repositório, para apenas
+**20** pacientes distintos; `03-graphql/loaders.ts` derruba para **2**. Essa
+é uma camada que alguém escreveu, e não vem com o estilo — tanto que o
+servidor publicado na 3020 roda **sem** ela de propósito, para que a medição
+tenha os dois lados vivos no mesmo processo. O SDL promete a **forma** da
+resposta; sobre o **custo** de produzi-la ele é silencioso, e um cliente
+consegue escrever uma query cujo custo de servidor ele não paga nem enxerga.
+Este repositório também não tem limite de profundidade nem de complexidade de
+query, que é a outra metade da resposta a esse problema.
+
+**O schema não expressa "os 3 mais recentes" melhor que o REST — ele só
+carrega a travessia inteira numa requisição.** Vale ser exato aqui, porque é
+fácil creditar demais ao estilo. `previousExams(limit: Int! = 3)` é um campo
+com um argumento, exatamente como `?limit=3` é um parâmetro de query; o que
+faz a resposta trazer os **mais recentes** não é o SDL, é o resolver, que
+ordena. A ordem está prometida numa docstring (`"""mais recentes primeiro"""`)
+que nenhum cliente consegue verificar e nenhum sistema de tipos garante — o
+mesmo grau de promessa de uma linha de documentação de API REST. O nível 2,
+que não tem parâmetro de ordenação nenhum, paga **1.787 bytes** por isso na
+medição de idas e voltas; o GraphQL não paga porque alguém escreveu um campo
+que já sabe a ordem, não porque o SDL saiba expressá-la. A vantagem real e
+medida do estilo é outra, e ela basta: **5 requisições viram 1**.
+
+**E quem valida não é o contrato, é o código.** `Mutation.requestExam`
+recusa `patientId` e `requesterCrm` vazios, e é o único dos três transportes
+que faz isso: medido contra os três servidores, um pedido com
+`patientId: ""` cria o exame no gRPC e responde **201** no nível 2 do REST
+(que só rejeita, com `400`, quando o campo **não vem** — string vazia e
+campo ausente são casos diferentes, e só o segundo está coberto lá). A
+diferença, porém, não é do SDL: `ID!` garante que o campo veio, não que ele
+não está vazio nem que aponta para um paciente que existe. Quem recusa a
+string vazia é o resolver, em TypeScript — exatamente como do outro lado. O
+sistema de tipos do GraphQL é forte sobre **forma**, como o do Protobuf;
+sobre **conteúdo válido**, nenhum dos dois é melhor que um JSON validado à
+mão.
