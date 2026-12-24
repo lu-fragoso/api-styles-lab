@@ -52,7 +52,7 @@ Opinião sem número é slide. Este repositório mede:
 
 Métricas: latência **p50 e p95**, bytes trafegados, número de round-trips, uso de CPU. Ferramenta: **k6**.
 
-O cenário C é o que carrega o repositório — é onde a diferença deixa de ser percentual e vira ordem de grandeza.
+O cenário C é o que carrega o repositório. **Medido, ele não virou ordem de grandeza:** 5 requisições contra 1 e 6,1× em bytes — e o fator de bytes cai para quase nada quando os vieses saem (ver "Segundo número"). A frase que estava aqui antes prometia uma ordem de grandeza; a medição não entregou, e o texto segue o número.
 
 Os resultados ficam versionados em `benchmark/`, com o script que os gerou. Duas medições já estão publicadas: a primeira (bytes serializados, Protobuf contra JSON) em [`benchmark/payload/`](benchmark/payload/README.md) e a segunda (idas e voltas do cenário C, REST contra GraphQL, com o N+1 que o GraphQL cobra em troca) em [`benchmark/roundtrips/`](benchmark/roundtrips/README.md). Resultado sem script reproduzível não é medição, é alegação.
 
@@ -185,7 +185,12 @@ ordena localmente, duplicando no cliente uma regra que é do servidor. Isso
 sozinho responde por **1.787 bytes**. O over-fetching — campos que o cliente
 não pediu —, medido sobre a linha de base já corrigida do primeiro viés,
 responde por outros **770**. O que sobra é uma resposta REST de **485 bytes**
-com só os campos pedidos e só os 3 exames, contra **500** do GraphQL. Os
+com só os campos pedidos e só os 3 exames, contra **500** do GraphQL. Os dois
+não carregam exatamente os mesmos campos: o chão de 485 mantém `patientId`,
+`requesterCrm` e `result.reportedBy`, que no REST são o mecanismo da
+travessia e não campo supérfluo, enquanto o GraphQL não gasta byte nenhum com
+eles. Tirá-los empurraria o chão para baixo de 485 — ou seja, a ressalva está
+declarada no sentido conservador, contra o próprio REST. Os
 6,1× são reais como custo que o cliente paga hoje, e **não** são uma
 propriedade do estilo REST.
 
@@ -195,11 +200,27 @@ e descartado com os ids gravados: ele devolve os quatro exames mais
 os três mais recentes do GraphQL compararia dados diferentes e creditaria ao
 protocolo uma diferença que é de ordenação.
 
-No único sentido contrário, o GraphQL paga **16 bytes** por `result.values`
-ser uma lista de pares `{key, value}` em vez de um mapa. É o preço da decisão
-de modelagem registrada no `schema.graphql` — um escalar JSON customizado
-seria mais barato e abriria um buraco no sistema de tipos. Medido, não
-escondido.
+**No sentido contrário correm três vieses, não um**, e juntos eles explicam
+quase todo o que sobrou daqueles 15 bytes de diferença:
+
+| Viés contra o GraphQL | Bytes |
+|---|---|
+| `result.values` como lista de pares `{key, value}` em vez de mapa | **16** |
+| O envelope `{"data": … }` que o REST não paga | **9** |
+| O `\n` final que o Apollo escreve no corpo | **1** |
+
+O primeiro é o preço da decisão de modelagem registrada no `schema.graphql` —
+um escalar JSON customizado seria mais barato e abriria um buraco no sistema
+de tipos. Os outros dois são do protocolo, não da modelagem.
+
+Isso muda a leitura do resultado final. Os **485 contra 500** viram **15
+bytes** de diferença, dos quais **10 são envelope e quebra de linha**:
+descontados, o corpo que o GraphQL de fato carrega são **490 bytes** contra
+os 485 do REST — **cinco bytes**. A granularidade aqui é essa mesmo, e por
+isso os três números estão no `results.json`
+(`pairListOverheadBytes`, `graphqlEnvelopeBytes`,
+`graphqlTrailingNewlineBytes`): num comparativo deste tamanho, um byte não
+atribuído é um byte atribuído errado.
 
 **O que o GraphQL cobra em troca é o N+1.** A travessia `Exam.patient` roda
 uma vez por exame da resposta, não uma vez por requisição:
@@ -218,20 +239,42 @@ dois servir fica tomada à vista em vez de escondida.
 
 **E a ressalva que contraria a conclusão fácil:** na visão composta, o
 DataLoader derruba as chamadas de **5 para 4** e **sobe as linhas lidas de 14
-para 226**. Não é defeito do loader, é desta persistência — os repositórios
-em memória não têm busca em lote por ids, então a única leitura capaz de
-responder N chaves numa chamada é `list()`, que varre a coleção inteira. Num
-repositório SQL o lote seria um `WHERE id IN (...)` e esse custo não
-existiria. A *direção* do achado (batching elimina o N+1) é robusta; a
-*magnitude em linhas* é artefato desta persistência, exatamente como o
-`gzipRatio` da primeira medição é um teto otimista por causa do seed
-sintético.
+para 226**. A decomposição importa, porque as duas causas são diferentes:
+
+| Leitura | Sem loader | Com loader |
+|---|---|---|
+| `ExamRepository.get` do exame alvo | 1 linha | 1 linha |
+| Médicos (2 `get` → 1 `list`) | 2 linhas | **5 linhas** |
+| Paciente (1 `get` → 1 `list`) | 1 linha | **20 linhas** |
+| Histórico (`list` com filtro → `list` sem filtro) | 10 linhas | **200 linhas** |
+| | 5 chamadas / 14 | 4 chamadas / 226 |
+
+Só o par de médicos é o caso clássico: duas leituras viram uma, e é a única
+chamada economizada — lendo 5 linhas para usar 2, porque não há busca em lote
+por ids e `list()` varre tudo. Num repositório SQL seria `WHERE crm IN (...)`
+e o custo não existiria.
+
+**Mas 190 das 212 linhas extras — 90% — vêm do histórico**, e ali não há
+chamada economizada nenhuma: é uma `list()` antes e depois. O que muda é que
+o loader perde o filtro, porque agrupar por paciente em lote exige ler todos
+os exames. Isso **não** é limitação da persistência: `list({ patientId })`
+existe e leria 10. É o custo de agrupar um lote de **uma chave só** — e a
+visão composta nunca pede mais que uma.
+
+O código fica como está, e de propósito: ler tudo e agrupar é a estratégia
+certa quando o lote tem muitas chaves, e trocá-la por um limiar faria a
+medição falar do meu limiar em vez de falar de batching. O achado publicável
+é outro, e é mais útil: **batching tem ponto de equilíbrio**, aqui perto de 20
+chaves, e a visão composta fica muito abaixo dele.
 
 Reproduzir: `yarn benchmark:roundtrips` — o CI roda este comando e falha se o
 `results.json` versionado ficar desatualizado, como já faz com o da primeira
 medição. Método, escopo do que não está medido — **"ida e volta" aqui é
-contagem, não tempo**: repositórios em memória, servidores em processo,
-nenhum RTT — e cada ressalva acima, uma a uma, em
+contagem, não tempo** (repositórios em memória, servidores em processo,
+nenhum RTT), e **os bytes são só corpo de resposta, sem cabeçalho HTTP de
+nenhum dos dois lados**, o que corre a favor do REST: cinco pares de
+cabeçalhos contra um não entram na conta — e cada ressalva acima, uma a uma,
+em
 [`benchmark/roundtrips/README.md`](benchmark/roundtrips/README.md).
 
 ## A decisão registrada

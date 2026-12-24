@@ -111,10 +111,21 @@ falta**, não por causa do estilo. Tirando os dois vieses, o REST entregaria 485
 bytes contra os 500 do GraphQL. A diferença de 6,1× é real como custo que o
 cliente paga hoje, e **não** é uma propriedade do REST como estilo.
 
-No sentido contrário, e é o único: o GraphQL paga **16 bytes** por
-`result.values` ser uma lista de pares `{key, value}` em vez de um mapa. É o
-custo da decisão de modelagem registrada no `schema.graphql` — um escalar JSON
-customizado seria mais barato e abriria um buraco no sistema de tipos.
+No sentido contrário correm **três** vieses, não um:
+
+| Viés contra o GraphQL | Bytes | Campo em `results.json` |
+|---|---|---|
+| `result.values` como lista de pares em vez de mapa | **16** | `pairListOverheadBytes` |
+| O envelope `{"data": … }` | **9** | `graphqlEnvelopeBytes` |
+| O `\n` final escrito pelo Apollo | **1** | `graphqlTrailingNewlineBytes` |
+
+O primeiro é modelagem; os outros dois são protocolo. E eles mudam a leitura
+do desfecho: os **485 contra 500** são **15 bytes** de diferença, e **10
+deles são envelope e quebra de linha**. O corpo que o GraphQL realmente
+carrega são **490 bytes** (`graphqlReserialized`) contra os 485 do REST —
+**cinco bytes**. Nesta granularidade, um byte não atribuído é um byte
+atribuído errado, e é por isso que os três estão separados no artefato em vez
+de somados num número só.
 
 ## O N+1, que é o que o GraphQL cobra
 
@@ -145,16 +156,40 @@ indistinguíveis.
 Na **visão composta**, o DataLoader derruba as chamadas de 5 para 4 — e sobe as
 linhas lidas de **14 para 226**.
 
-Isso não é defeito do DataLoader: é defeito da persistência. Os repositórios em
-memória não têm busca em lote por ids, então a única leitura capaz de responder
-N chaves numa chamada é `list()`, que varre a coleção inteira. Trocar 2 `get()`
-por 1 `list()` economiza uma chamada e lê 200 linhas para usar 2.
+São **duas** causas diferentes, e juntá-las numa só esconde a mais
+interessante:
 
-Num repositório SQL o lote seria `WHERE id IN (...)` e esse custo não
-existiria. **A direção do achado (batching elimina o N+1) é robusta; a
-magnitude em linhas é artefato desta persistência** — exatamente como o
-`gzipRatio` da medição de payload é um teto otimista por causa do seed
-sintético.
+| Leitura | Sem loader | Com loader | Chamada economizada |
+|---|---|---|---|
+| `get` do exame alvo | 1 linha | 1 linha | não |
+| Médicos: 2 `get` → 1 `list` | 2 linhas | **5 linhas** | **sim** |
+| Paciente: 1 `get` → 1 `list` | 1 linha | **20 linhas** | não |
+| Histórico: `list` filtrado → `list` sem filtro | 10 linhas | **200 linhas** | não |
+| | 5 / 14 | 4 / 226 | |
+
+**O par de médicos é o caso clássico** e o único que economiza chamada: duas
+leituras viram uma, lendo 5 linhas para usar 2. Aí sim é a persistência — não
+há busca em lote por ids, e `list()` varre tudo. Num repositório SQL seria
+`WHERE crm IN (...)` e o custo sumiria. O mesmo vale para o paciente, sem
+economia de chamada porque já era uma só.
+
+**Mas 190 das 212 linhas extras — 90% — vêm do histórico, e ali a explicação
+é outra.** É uma `list()` antes e depois; o que muda é o filtro. Agrupar
+exames por paciente em lote obriga a ler todos os exames, então
+`03-graphql/loaders.ts` chama `exams.list()` sem filtro. Isso **não** é
+limitação da persistência: `list({ patientId })` existe e leria 10.
+
+O código fica como está. Ler tudo e agrupar é a estratégia certa quando o lote
+tem muitas chaves; trocá-la por um limiar faria esta medição falar do limiar
+escolhido em vez de falar de batching. O achado publicável é melhor que
+"a persistência é ruim": **batching tem ponto de equilíbrio**. Com ~10 exames
+por paciente contra 200 no total, ele fica perto de 20 chaves — e a visão
+composta pede **uma**.
+
+**A direção do achado (batching elimina o N+1) é robusta.** A magnitude em
+linhas tem duas parcelas: uma é artefato da persistência (médicos, paciente) e
+some num banco de verdade; a outra é o preço de agrupar um lote pequeno demais
+e não some em banco nenhum.
 
 Um teste fixa `PatientRepository.list` sendo chamado uma vez na versão com
 loader. Se algum repositório ganhar `getMany(ids)`, esse teste falha — e falhar

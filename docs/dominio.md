@@ -222,9 +222,14 @@ pares é mais verbosa no fio e honesta no contrato.
 
 E o quanto ela é mais verbosa **está medido**, não estimado: **16 bytes** na
 visão composta do cenário C (`bytes.pairListOverheadBytes`, em
-`benchmark/roundtrips/results.json`). É o único viés daquela medição que
-corre contra o GraphQL, e publicá-lo é o que impede a medição de listar só os
-vieses convenientes.
+`benchmark/roundtrips/results.json`). É o viés de **modelagem** que corre
+contra o GraphQL — e não o único viés contra ele: o envelope `{"data": … }`
+custa mais **9 bytes** e o `
+` final do Apollo mais **1**
+(`graphqlEnvelopeBytes`, `graphqlTrailingNewlineBytes`). Os três ficam
+separados no artefato porque respondem a perguntas diferentes: um é escolha
+de schema, os outros dois são do protocolo. Publicá-los é o que impede a
+medição de listar só os vieses convenientes.
 
 **3. `exam(id:)` é nullable; `requestExam` não é.** A assimetria é
 deliberada, e é o **tipo** que a implementa.
