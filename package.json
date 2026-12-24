@@ -15,7 +15,8 @@
     "start:graphql": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 03-graphql/main.ts",
     "start:websocket": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register 04-websocket/main.ts",
     "benchmark:payload": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register benchmark/payload/run.ts",
-    "benchmark:roundtrips": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register benchmark/roundtrips/run.ts"
+    "benchmark:roundtrips": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register benchmark/roundtrips/run.ts",
+    "benchmark:notification": "node --enable-source-maps -r ./tools/swc-register.cjs -r tsconfig-paths/register benchmark/notification/run.ts"
   },
   "dependencies": {
     "@apollo/server": "^5",
