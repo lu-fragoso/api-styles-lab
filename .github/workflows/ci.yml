@@ -41,3 +41,12 @@ jobs:
       # ninguém sabe se ainda é verdade.
       - run: yarn benchmark:payload
       - run: git diff --exit-code benchmark/payload/results.json
+
+      # O mesmo guarda para a segunda medição. Ela é mais frágil que a de
+      # payload, e por isso mais precisa dele: o número de idas e voltas
+      # depende da superfície de filtro do nível 2 e do schema GraphQL, e os
+      # bytes dependem da forma exata de cada resposta. Mexer em qualquer um
+      # dos dois lados sem regenerar o arquivo publicaria um número que o
+      # código não produz mais — e o README raiz cita esses números.
+      - run: yarn benchmark:roundtrips
+      - run: git diff --exit-code benchmark/roundtrips/results.json
