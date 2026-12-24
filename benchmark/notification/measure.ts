@@ -474,7 +474,11 @@ export interface NotificationReport {
   repositoryReads: {
     note: string
     pollingReadsPerRequest: number
+    /** Medido numa execucao SEM CLIENTE NENHUM: o que o `PATCH` le por si so.
+     *  Antes era derivado por uma subtracao que se cancelava, e publicava
+     *  `transitions.length` como se fosse medida. */
     transitionReads: number
+    transitionReadsPerTransition: number
     pushDeliveryReadsUnfiltered: number
     filterCost: {
       note: string
@@ -996,6 +1000,24 @@ async function runTimeline(
  *  `patientId`. É a disciplina do recorte controlado do benchmark de payload:
  *  comparar dois cenários que diferem em quatro coisas e creditar a diferença
  *  a uma delas é como se publica um número errado que parece certo. */
+/** As leituras que o `PATCH` faz POR SI SÓ: uma execução sem nenhum cliente,
+ *  de polling ou de push. É o que separa o custo da transição do custo da
+ *  entrega.
+ *
+ *  Existe porque a versão anterior deste arquivo não media isso — derivava
+ *  `transitionReads` de `transitionAndDeliveryReads - pushDeliveryReads`,
+ *  sendo que `pushDeliveryReads` já era `transitionAndDeliveryReads -
+ *  transitions.length`. A conta inteira se cancelava: o campo publicado era
+ *  `transitions.length` por álgebra, não por medição, e o teste que o fixava
+ *  não tinha estado vermelho possível.
+ *
+ *  Com a execução vazia os dois lados viram medida, e a diferença entre eles
+ *  passa a poder discordar da suposição — que é o ponto de medir. */
+async function measureTransitionReads(): Promise<number> {
+  const result = await runTimeline([], [])
+  return result.transitionAndDeliveryReads
+}
+
 async function measureFilterCost(patientId: string | undefined): Promise<number> {
   const result = await runTimeline(
     [],
@@ -1119,10 +1141,12 @@ export async function measureNotification(): Promise<NotificationReport> {
       `interval-${HEADLINE_INTERVAL}`,
       ...extraClientSpecs.map((spec) => spec.id),
     ]
-    // As leituras da fase B menos a que o `PATCH` faz por transição: é o que a
-    // ENTREGA cobra do repositório. Com os dez inscritos sem filtro desta
-    // execução, dá zero — e é medido, não assumido.
-    const pushDeliveryReads = run.transitionAndDeliveryReads - transitions.length
+    // Duas MEDIDAS subtraídas, e não uma medida menos uma suposição: as
+    // leituras da fase B menos as que o `PATCH` faz sozinho, contadas numa
+    // execução sem cliente nenhum. Com os dez inscritos sem filtro desta
+    // execução, a diferença dá zero.
+    const transitionReads = await measureTransitionReads()
+    const pushDeliveryReads = run.transitionAndDeliveryReads - transitionReads
     const clientRows: ClientSweepRow[] = CLIENT_COUNTS.map((clients) => {
       const polls = clientIds
         .slice(0, clients)
@@ -1229,9 +1253,10 @@ export async function measureNotification(): Promise<NotificationReport> {
         rows: clientRows,
       },
       repositoryReads: {
-        note: 'So leituras (get/list), como no benchmark de idas e voltas. O polling le a origem uma vez por pergunta e por cliente. O push le uma vez por transicao, dentro do proprio PATCH, qualquer que seja o numero de inscritos — mas so enquanto os inscritos nao filtram: ver filterCost.',
+        note: 'So leituras (get/list), como no benchmark de idas e voltas. O polling le a origem uma vez por pergunta e por cliente. transitionReads vem de uma execucao SEM CLIENTE NENHUM, entao ele e medido e nao derivado — a versao anterior o calculava por uma subtracao que se cancelava e publicava transitions.length como se fosse medida. pushDeliveryReadsUnfiltered e a diferenca entre duas medidas, e da zero: o push nao cobra leitura por entrega enquanto os inscritos nao filtram. Com filtro cobra: ver filterCost.',
         pollingReadsPerRequest: run.pollingReads / totalPolls,
-        transitionReads: run.transitionAndDeliveryReads - pushDeliveryReads,
+        transitionReads,
+        transitionReadsPerTransition: transitionReads / transitions.length,
         pushDeliveryReadsUnfiltered: pushDeliveryReads,
         filterCost: {
           note: 'Recorte controlado: duas execucoes identicas, mesmas transicoes, mesmo numero de clientes, sem nenhum cliente de polling. A UNICA diferenca e se os inscritos mandaram patientId. O gateway resolve o filtro lendo o exame no repositorio (events.gateway.ts, matches()), entao o filtro custa uma leitura por evento POR CLIENTE — a afirmacao "o push le a origem uma vez" vale para inscritos sem filtro, e nao em geral.',

@@ -358,7 +358,19 @@ describe('04-websocket determinism', () => {
   // porque o gateway não tem nada a agendar, e nos testes porque esperar por
   // tempo é o que transforma um teste de WebSocket em teste intermitente. A
   // rede de segurança é o timeout do vitest, que não precisa ser escrito.
-  const FORBIDDEN = [/Date\.now/, /new Date\(/, /Math\.random/, /setTimeout\(/, /setInterval\(/]
+  const FORBIDDEN = [
+    /Date\.now/,
+    /new Date\(/,
+    /Date\.parse/,
+    /Math\.random/,
+    /setTimeout\(/,
+    /setInterval\(/,
+    // Acrescentados depois de uma revisao apontar que a rede tinha furo: estes
+    // tres nao estavam cobertos e sao exatamente os que alguem alcanca ao
+    // querer "so medir o tempo direito".
+    /performance\.now/,
+    /process\.hrtime/,
+  ]
 
   const SOURCES = [
     'protocol.ts',

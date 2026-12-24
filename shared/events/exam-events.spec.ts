@@ -249,7 +249,22 @@ describe('shared/events determinism', () => {
   // Os padrões estão escapados de propósito: o texto deste arquivo não casa
   // consigo mesmo, e por isso a varredura pode incluir o próprio spec — que
   // também não pode ter relógio.
-  const FORBIDDEN = [/Date\.now/, /new Date\(/, /Math\.random/]
+  // Os tres ultimos padroes entraram depois de uma revisao apontar que a rede
+  // tinha furo: sao os que alguem alcanca ao querer "so medir o tempo
+  // direito", e nenhum deles estava coberto.
+  //
+  // Os padroes ficam escapados de proposito — a varredura inclui ESTE arquivo,
+  // e escrever os nomes por extenso aqui faria o guarda acusar o proprio
+  // comentario. Foi o que aconteceu na primeira tentativa, e e a prova mais
+  // barata de que ele morde.
+  const FORBIDDEN = [
+    /Date\.now/,
+    /new Date\(/,
+    /Date\.parse/,
+    /Math\.random/,
+    /performance\.now/,
+    /process\.hrtime/,
+  ]
 
   it('has no clock and no randomness in any source of shared/events', () => {
     const files = readdirSync(__dirname).filter((name) => name.endsWith('.ts'))

@@ -302,9 +302,10 @@
     ]
   },
   "repositoryReads": {
-    "note": "So leituras (get/list), como no benchmark de idas e voltas. O polling le a origem uma vez por pergunta e por cliente. O push le uma vez por transicao, dentro do proprio PATCH, qualquer que seja o numero de inscritos — mas so enquanto os inscritos nao filtram: ver filterCost.",
+    "note": "So leituras (get/list), como no benchmark de idas e voltas. O polling le a origem uma vez por pergunta e por cliente. transitionReads vem de uma execucao SEM CLIENTE NENHUM, entao ele e medido e nao derivado — a versao anterior o calculava por uma subtracao que se cancelava e publicava transitions.length como se fosse medida. pushDeliveryReadsUnfiltered e a diferenca entre duas medidas, e da zero: o push nao cobra leitura por entrega enquanto os inscritos nao filtram. Com filtro cobra: ver filterCost.",
     "pollingReadsPerRequest": 1,
     "transitionReads": 3,
+    "transitionReadsPerTransition": 1,
     "pushDeliveryReadsUnfiltered": 0,
     "filterCost": {
       "note": "Recorte controlado: duas execucoes identicas, mesmas transicoes, mesmo numero de clientes, sem nenhum cliente de polling. A UNICA diferenca e se os inscritos mandaram patientId. O gateway resolve o filtro lendo o exame no repositorio (events.gateway.ts, matches()), entao o filtro custa uma leitura por evento POR CLIENTE — a afirmacao \"o push le a origem uma vez\" vale para inscritos sem filtro, e nao em geral.",

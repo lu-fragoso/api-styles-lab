@@ -37,7 +37,7 @@ Este é o ponto mais importante do repositório. Se cada implementação tiver s
 | `01-rest/` | REST sobre HTTP | **Implementado** | Os quatro níveis do **Modelo de Maturidade de Richardson** — do nível 0 (sem convenção de URL) ao nível 3 (HATEOAS), cada nível num subdiretório |
 | `02-grpc/` | RPC | **Implementado** | Contrato em Protocol Buffers sobre HTTP/2 — mesmo domínio e repositório dos quatro níveis REST, servido na porta 3010 |
 | `03-graphql/` | GraphQL | **Implementado** | Contrato schema-first em SDL (`03-graphql/schema.graphql`) servido na porta 3020 — o cliente define a forma da resposta e a visão composta inteira cabe numa requisição. É também onde o **N+1** aparece, medido com e sem DataLoader |
-| `04-websocket/` | WebSocket | **Implementado** | Canal full-duplex sobre uma única conexão TCP — upgrade em `/events` na porta 3030. É o único dos quatro que **não responde a perguntas**, e por isso o único que precisou de uma peça nova: um emissor de eventos em `shared/`, que não sabe que WebSocket existe, para que nenhum estilo de API dependa de outro |
+| `04-websocket/` | WebSocket | **Implementado** | Canal full-duplex sobre uma única conexão TCP — upgrade em `/events` na porta 3030. É o único dos quatro que **não responde a perguntas** — e, por isso, o único que precisa compartilhar processo com quem produz o evento: a porta 3030 serve o canal **e** a superfície REST do nível 3 (ver "Como rodar"), e por isso o único que precisou de uma peça nova: um emissor de eventos em `shared/`, que não sabe que WebSocket existe, para que nenhum estilo de API dependa de outro |
 
 ## Como a decisão será medida
 
@@ -50,7 +50,9 @@ Opinião sem número é slide. Este repositório mede:
 | **C** — visão composta | Número de idas e voltas. É aqui que REST sangra e GraphQL justifica sua existência |
 | **D** — notificar resultado | WebSocket contra polling REST: requisições, bytes e **ciclos** de atraso até a descoberta — já medido (ver "Terceiro número"). O mesmo em milissegundos é o que falta, e é do k6 |
 
-Métricas: latência **p50 e p95**, bytes trafegados, número de round-trips, uso de CPU. Ferramenta: **k6**.
+Métricas **já publicadas**: bytes trafegados, número de idas e voltas, e ciclos de atraso até a descoberta — as três com artefato versionado e guarda de CI.
+
+Métricas **ainda não medidas**, e por isso no futuro: latência **p50 e p95** e uso de CPU, com **k6**. Enquanto o benchmark de latência não existir, nenhuma afirmação deste repositório se apoia em tempo — e é de propósito que a palavra "latência" não aparece em nenhuma conclusão acima.
 
 O cenário C é o que carrega o repositório. **Medido, ele não virou ordem de grandeza:** 5 requisições contra 1 e 6,1× em bytes — e o fator de bytes cai para quase nada quando os vieses saem (ver "Segundo número"). A frase que estava aqui antes prometia uma ordem de grandeza; a medição não entregou, e o texto segue o número.
 
@@ -370,7 +372,7 @@ está —, e fica contada à parte para não inflar a taxa em uma unidade.)
 da pergunta daquele ciclo, e essa é a sua única suposição. Em vez de argumentar
 sobre ela, ela foi medida: o mesmo intervalo 4 em quatro alinhamentos dá atraso
 de **1, 2, 3 ou 4** ciclos conforme a fase, com média **2,5** — isto é,
-`(intervalo + 1) / 2`. O alinhamento que a manchete usa dá **3**, não 1: a
+`(intervalo + 1) / 2`. Dentro dessa varredura, que roda no intervalo **4**, o deslocamento 0 dá **3** ciclos e o deslocamento 2 daria 1 — nada disso vale para a manchete, que usa o intervalo 1: a
 escolha de fase não foi feita a favor da conclusão. **E no intervalo 1 não
 existe liberdade de fase** — todo ciclo é ciclo de pergunta, o atraso é sempre
 exatamente 1, e nenhum alinhamento o zera.

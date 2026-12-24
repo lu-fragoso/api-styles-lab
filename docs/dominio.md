@@ -395,7 +395,7 @@ três respondem onde o exame *está*; este anuncia que ele se *moveu*, e é a
 | `error` | Servidor → cliente | `{ type, reason }` — recusa a mensagem, nunca a conexão |
 
 Quatro mensagens, contra as seis operações do nível 2, os três métodos do gRPC
-e as quatro entradas do GraphQL. A superfície é pequena porque a pergunta que
+e as três entradas do GraphQL. A superfície é pequena porque a pergunta que
 ela responde é pequena.
 
 ### O contrato do evento não tem relógio, e é esse o contrato

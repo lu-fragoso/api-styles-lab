@@ -455,7 +455,13 @@ describe('notification measurement', () => {
     }
     // A origem é lida uma vez por transição, dentro do próprio `PATCH`, para
     // 10 inscritos — o mesmo que para 1.
+    // `transitionReads` vem de uma execução SEM CLIENTE NENHUM, então esta
+    // asserção TEM estado vermelho: uma leitura a mais no caminho do `PATCH`
+    // move este número e não o de entrega — o lado culpado é o lado certo.
+    // A versão anterior derivava o campo de uma subtração que se cancelava, e
+    // fixava `transitions.length` contra `transitions.length`.
     expect(repositoryReads.transitionReads).toBe(TRANSITION_COUNT)
+    expect(repositoryReads.transitionReadsPerTransition).toBe(1)
     expect(repositoryReads.pushDeliveryReadsUnfiltered).toBe(UNFILTERED_DELIVERY_READS)
     // 240 leituras contra 3, com 10 clientes.
     expect(clientSweep.rows[2].pollingRepositoryReads).toBe(240)
@@ -583,7 +589,19 @@ describe('benchmark/notification determinism', () => {
   //
   // Os padrões estão escapados de propósito: o texto deste arquivo não casa
   // consigo mesmo, e por isso a varredura inclui o próprio spec.
-  const FORBIDDEN = [/Date\.now/, /new Date\(/, /Math\.random/, /setTimeout\(/, /setInterval\(/]
+  const FORBIDDEN = [
+    /Date\.now/,
+    /new Date\(/,
+    /Date\.parse/,
+    /Math\.random/,
+    /setTimeout\(/,
+    /setInterval\(/,
+    // Acrescentados depois de uma revisao apontar que a rede tinha furo: estes
+    // tres nao estavam cobertos e sao exatamente os que alguem alcanca ao
+    // querer "so medir o tempo direito".
+    /performance\.now/,
+    /process\.hrtime/,
+  ]
 
   const SOURCES = ['measure.ts', 'run.ts', 'measure.spec.ts']
 
