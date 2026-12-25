@@ -1,10 +1,11 @@
 /** AS GUARDAS DE MESMOS DADOS.
  *
- *  Os cenários B, C e D deste benchmark medem, em tempo, exatamente o que
+ *  Os quatro cenários deste benchmark medem, em tempo, exatamente o que
  *  outros três benchmarks deste repositório já mediram em outra unidade:
  *
  *  | Cenário | Mede em tempo o que … mediu em … |
  *  |---|---|
+ *  | A | `benchmark/payload/` mediu em bytes — o mesmo exame |
  *  | B | `benchmark/payload/` mediu em bytes — os mesmos 50 exames |
  *  | C | `benchmark/roundtrips/` mediu em requisições — a mesma visão composta |
  *  | D | `benchmark/notification/` mediu em ciclos — a mesma transição |
@@ -75,6 +76,76 @@ export function readStringList(
     }
     return item
   })
+}
+
+// ---------------------------------------------------------------------------
+// A — o mesmo exame de `benchmark/payload/`
+//
+// Esta guarda chegou DEPOIS das outras três, e a ausência dela era um buraco
+// real: o cenário A carregava `EXM-00001` como constante escrita à mão, com um
+// comentário dizendo "o mesmo exame do benchmark/payload/". Um comentário não
+// é guarda. Se aquele artefato passasse a medir outro exame — ou se o seed
+// mudasse —, as duas medições continuariam dizendo "ler um exame" sobre exames
+// diferentes, e nada ficaria vermelho. É exatamente o defeito que
+// `assertSameListing` impede no cenário B, e ele não tinha par no A.
+// ---------------------------------------------------------------------------
+
+/** O id do cenário A de `benchmark/payload/results.json`.
+ *
+ *  O cenário é escolhido por `restShape === 'single'`, pelo mesmo motivo que
+ *  `readPublishedListing` escolhe por `'array'`: `benchmark/payload/measure.ts`
+ *  trata `restShape` como parâmetro EXPLÍCITO justamente porque inferir pelo
+ *  tamanho confundiria "endpoint de recurso único" com "lista de um elemento".
+ *  Escolher aqui por `sampleIds.length === 1` reintroduziria essa inferência —
+ *  e, pior, acertaria por acaso enquanto a lista do outro cenário tivesse mais
+ *  de um item. */
+export function readPublishedReadOne(payloadResults: unknown): string {
+  const where = 'benchmark/payload/results.json'
+  const scenarios = at(payloadResults, ['scenarios'], where)
+  if (!Array.isArray(scenarios)) {
+    throw new Error(`${where}: \`scenarios\` is not an array`)
+  }
+  const matching = scenarios.filter(
+    (scenario) =>
+      scenario !== null &&
+      typeof scenario === 'object' &&
+      (scenario as { restShape?: unknown }).restShape === 'single',
+  )
+  if (matching.length !== 1) {
+    throw new Error(
+      `${where}: expected exactly one scenario with restShape 'single', found ${matching.length}`,
+    )
+  }
+  const ids = readStringList(matching[0], ['sampleIds'], where)
+  if (ids.length !== 1) {
+    throw new Error(
+      `${where}: the 'single' scenario published ${ids.length} sampleIds — ` +
+        '"ler um exame" needs exactly one, and picking the first of several would ' +
+        'silently measure a different exam than the one those bytes describe',
+    )
+  }
+  return ids[0] as string
+}
+
+/** O exame que o serviço devolveu tem de ser o exame cujos bytes o outro
+ *  benchmark publicou.
+ *
+ *  O que ela pega é silencioso: um `GET /exams/:id` apontado para um exame
+ *  diferente responde 200, depressa, com um corpo perfeitamente válido. A
+ *  mediana sairia plausível e as verificações ficariam verdes — elas conferem
+ *  o id PEDIDO, e aqui o que se confere é o id PUBLICADO do outro lado. */
+export function assertSameReadOne(
+  published: string,
+  observed: string,
+  context: { readonly publishedIn: string; readonly observedFrom: string },
+): void {
+  if (published !== observed) {
+    throw new Error(
+      `read-one mismatch (${context.publishedIn} vs ${context.observedFrom}): ` +
+        `${context.publishedIn} published ${published} and ${context.observedFrom} ` +
+        `answered ${observed}`,
+    )
+  }
 }
 
 // ---------------------------------------------------------------------------

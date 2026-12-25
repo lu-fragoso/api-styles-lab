@@ -579,19 +579,21 @@ describe('benchmark/latency anchoring', () => {
     }
   })
 
-  it('carries a same-data guard in the three scenarios that reuse another benchmark', () => {
-    // B, C e D medem em tempo o que benchmark/payload/, benchmark/roundtrips/
-    // e benchmark/notification/ mediram em bytes, requisicoes e ciclos. Sem o
-    // bloco `sameDataGuard` no artefato, "sao os mesmos dados" seria uma
-    // afirmacao do README sem nada atras dela.
-    const guarded = new Map(publishedScenarios())
-    for (const key of ['scenarioB', 'scenarioC', 'scenarioD']) {
-      const scenario = guarded.get(key)
-      expect(scenario, key).toBeDefined()
-      expect((scenario as PublishedScenario).sameDataGuard, key).toBeDefined()
+  it('carries a same-data guard in EVERY scenario, not only in three of them', () => {
+    // Os quatro cenarios medem em tempo o que benchmark/payload/,
+    // benchmark/roundtrips/ e benchmark/notification/ mediram em bytes,
+    // requisicoes e ciclos. Sem o bloco `sameDataGuard` no artefato, "sao os
+    // mesmos dados" seria uma afirmacao do README sem nada atras dela.
+    //
+    // Ate a Task 4 este teste varria uma LISTA de tres chaves, e o cenario A
+    // ficava de fora — ele carregava o id do exame como constante escrita a
+    // mao e nenhuma guarda o conferia contra o artefato irmao. A lista virou
+    // "todos os cenarios publicados" exatamente para que um cenario sem
+    // guarda nao possa mais passar por omissao da lista.
+    for (const [key, scenario] of publishedScenarios()) {
+      expect(scenario.sameDataGuard, key).toBeDefined()
       expect(
-        typeof ((scenario as PublishedScenario).sameDataGuard as { publishedIn?: unknown })
-          .publishedIn,
+        typeof (scenario.sameDataGuard as { publishedIn?: unknown }).publishedIn,
         key,
       ).toBe('string')
     }

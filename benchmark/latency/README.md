@@ -1,8 +1,15 @@
 # Medição de latência — os quatro cenários, em tempo
 
-> **Estado:** os quatro cenários estão publicados. A Task 4 do plano ainda
-> deve inverter a ordem deste arquivo (ressalvas antes de tudo), fechar o
-> README raiz e escrever o `docs/adr-001`.
+> **Este arquivo está em ordem invertida em relação aos outros três
+> benchmarks deste repositório: as ressalvas vêm antes do método, e o método
+> antes dos números.** Nos outros a conclusão abre e as ressalvas sustentam;
+> aqui não. O motivo é que esta bancada **não mede o que um leitor vai supor
+> que ela mede**, e o risco de má leitura é maior que o risco de o leitor não
+> chegar ao número.
+>
+> O veredito que usa estes números — e que declara onde eles **não** foram
+> usados — está em
+> [`docs/adr-001-escolha-de-estilo-de-api.md`](../../docs/adr-001-escolha-de-estilo-de-api.md).
 
 ## Leia isto antes de qualquer número
 
@@ -41,28 +48,39 @@ O que **não** é respondível aqui:
 
 | Cenário | Operação | Estilos | Já medido em… | O que este acrescenta |
 |---|---|---|---|---|
-| **A** | ler um exame | REST nível 2, gRPC, GraphQL | — | overhead puro de protocolo |
+| **A** | ler um exame | REST nível 2, gRPC, GraphQL | `benchmark/payload/`, em **bytes** (o mesmo exame) | overhead puro de protocolo |
 | **B** | listar 50 exames | REST nível 2, gRPC, GraphQL | `benchmark/payload/`, em **bytes** | se os bytes aparecem no relógio |
 | **C** | montar a visão composta | REST nível 2, GraphQL | `benchmark/roundtrips/`, em **requisições** | o que sobra de 5-contra-1 sem RTT |
 | **D** | descobrir uma transição de estado | polling REST × push WebSocket | `benchmark/notification/`, em **ciclos** | quanto tempo é um ciclo |
 
-Os três cenários da coluna "já medido em" não repetem aquelas medições: eles
-**citam** e acrescentam a dimensão que faltava. É por isso que a próxima seção
-existe.
+Nenhum dos quatro repete a medição que ele cita: eles **citam** e acrescentam
+a dimensão que faltava. É por isso que a próxima seção existe.
 
-## B, C e D medem os MESMOS dados dos outros três benchmarks
+## Os QUATRO cenários medem os MESMOS dados dos outros três benchmarks
 
-Se "os mesmos 50 exames" ou "a mesma visão composta" deixarem de ser os
-mesmos, os dois artefatos passam a falar de coisas diferentes com as mesmas
-palavras, e quem os cruzar vai errar. Duas disciplinas, as duas implementadas:
+Se "o mesmo exame", "os mesmos 50 exames" ou "a mesma visão composta"
+deixarem de ser os mesmos, os dois artefatos passam a falar de coisas
+diferentes com as mesmas palavras, e quem os cruzar vai errar. Duas
+disciplinas, as duas implementadas:
 
-**1. Os parâmetros são LIDOS do artefato irmão, não reescritos aqui.** Os 50
-ids do cenário B saem de `benchmark/payload/results.json`; o exame, o
-paciente, os três exames anteriores e **a consulta GraphQL palavra por
-palavra** saem de `benchmark/roundtrips/results.json`; a transição do cenário
-D sai de `benchmark/notification/results.json`. Nada disso está escrito duas
-vezes neste repositório — uma consulta reescrita é a forma mais fácil de medir
+**1. Os parâmetros são LIDOS do artefato irmão, não reescritos aqui.** O
+exame do cenário A e os 50 ids do cenário B saem de
+`benchmark/payload/results.json`; o exame, o paciente, os três exames
+anteriores e **a consulta GraphQL palavra por palavra** saem de
+`benchmark/roundtrips/results.json`; a transição do cenário D sai de
+`benchmark/notification/results.json`. Nada disso está escrito duas vezes
+neste repositório — uma consulta reescrita é a forma mais fácil de medir
 outra visão com o mesmo nome.
+
+**O cenário A era a exceção, e deixou de ser.** Até a Task 4 ele carregava
+`EXM-00001` como constante escrita à mão, com um comentário dizendo "o mesmo
+exame do `benchmark/payload/`". **Um comentário não é guarda:** se aquele
+artefato passasse a medir outro exame, as duas medições continuariam dizendo
+"ler um exame" sobre exames diferentes e nada ficaria vermelho. E o modo de
+falha é silencioso — um `GET /exams/:id` apontado para outro exame responde
+200, depressa, com um corpo válido, e as verificações da iteração continuam
+verdes porque elas conferem o id **pedido**. Agora o id é lido do artefato e
+conferido contra o que cada um dos três serviços **devolveu**.
 
 **2. O que os serviços respondem HOJE é conferido contra o que aqueles
 artefatos publicaram, e a medição é recusada se divergirem.** É o mesmo
@@ -74,6 +92,7 @@ subir serviço nenhum:
 
 | Guarda | O que ela recusa | Campo no artefato |
 |---|---|---|
+| `assertSameReadOne` | os três serviços devolvendo qualquer exame que não seja o do cenário de recurso único de `benchmark/payload/` | `scenarioA.sameDataGuard` |
 | `assertSameListing` | os três serviços devolvendo qualquer lista que não seja, **item a item e na ordem**, a de `benchmark/payload/` | `scenarioB.sameDataGuard` |
 | `assertSameComposedView` | os dois lados enxergando uma visão diferente da publicada — inclusive os três exames anteriores **na ordem errada** | `scenarioC.sameDataGuard` |
 | `assertSameRestRoundtrip` | o lado REST precisando de um número diferente de requisições | `scenarioC.sameDataGuard.restRequests` |
@@ -86,6 +105,20 @@ a ordem invertida é o defeito concreto deste domínio, porque
 `ExamRepository.list` corta em ordem de inserção enquanto `Exam.previousExams`
 ordena por `requestedAt` decrescente. Os dois casos têm teste, e os dois ficam
 vermelhos se a guarda for afrouxada.
+
+E a escolha do cenário dentro de `benchmark/payload/results.json` é por
+`restShape` — `'single'` para o cenário A, `'array'` para o B —, nunca pelo
+índice do array nem pelo tamanho de `sampleIds`. Aquele arquivo trata
+`restShape` como parâmetro **explícito** justamente porque inferir pelo
+tamanho confundiria "endpoint de recurso único" com "lista de um elemento";
+inferir aqui reintroduziria a inferência que ele recusou — e ela acertaria
+**por acaso** enquanto a outra lista tivesse mais de um item, que é a pior
+forma de estar certo.
+
+**E o teste de âncora varre os quatro cenários, não uma lista escrita nele.**
+Até a Task 4 ele percorria `['scenarioB', 'scenarioC', 'scenarioD']`, e era
+essa lista que deixava o cenário A sem guarda passar despercebido. Agora ele
+exige `sameDataGuard` em **todo** cenário que o artefato publicar.
 
 ## Por que este `results.json` não tem guarda de CI
 
@@ -124,6 +157,14 @@ A medição não reproduz; **a agregação reproduz**, e é ela que está testad
 `aggregate.spec.ts` roda sobre dados fixos, sem subir serviço nenhum — é a
 única parte verificável deste benchmark, e por isso ela mora num módulo
 separado.
+
+**E rodar os cenários no CI também está fora, por um motivo independente
+deste.** Latência em runner compartilhado é vizinhança barulhenta, e um job
+que falha por causa do vizinho treina todo mundo a ignorar o CI inteiro —
+inclusive os três guardas de diff que funcionam. **A ausência está declarada
+no próprio `.github/workflows/ci.yml`**, em comentário, logo depois do
+terceiro par `benchmark + git diff`: sem isso, o quarto par faltando se leria
+como esquecimento em vez de decisão.
 
 ## A promessa de "uso de CPU" foi retirada, e este é o motivo
 
@@ -397,7 +438,9 @@ um cenário que retorna cedo e verifica menos corpos do que mede.
 `GET /exams/EXM-00001`, `exams.ExamsService/GetExam` e
 `POST /graphql { exam(id:) }`. O mesmo exame do cenário A de
 [`benchmark/payload/`](../payload/README.md), para que "ler um exame"
-signifique a mesma coisa nas duas medições.
+signifique a mesma coisa nas duas medições — e o id é **lido** daquele
+artefato e conferido contra o que os três serviços devolveram
+(`scenarioA.sameDataGuard`), não escrito aqui.
 
 A consulta GraphQL pede `id, type, status, requestedAt, completedAt` e
 `result { values { key value } notes }`. Ela **não** pede `patient` nem
@@ -413,31 +456,31 @@ esta bancada não corrige isso.** Quem mede bytes é `benchmark/payload/`.
 
 | Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
 |---|---|---|---|
-| REST nível 2 | **1,093** | 0,964 – 1,480 | 0,516 |
-| GraphQL | **1,950** | 1,874 – 2,640 | 0,766 |
-| gRPC | **2,925** | 2,487 – 3,158 | 0,671 |
+| REST nível 2 | **1,048** | 1,032 – 1,190 | 0,158 |
+| GraphQL | **1,945** | 1,856 – 2,665 | 0,809 |
+| gRPC | **2,665** | 2,348 – 2,712 | 0,364 |
 
 ### p95
 
 | Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
 |---|---|---|---|
-| REST nível 2 | **2,437** | 2,001 – 3,461 | 1,460 |
-| GraphQL | **4,238** | 3,897 – 5,727 | 1,830 |
-| gRPC | **5,439** | 4,297 – 6,204 | 1,907 |
+| REST nível 2 | **2,438** | 2,222 – 3,155 | 0,933 |
+| GraphQL | **4,211** | 3,834 – 5,897 | 2,063 |
+| gRPC | **4,606** | 3,965 – 6,115 | 2,150 |
 
 ### O que esta bancada separou — cenário A
 
 **Em p50:**
 
-- REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (1,832 ms) não é menor que a maior dispersão entre as repetições (0,671 ms).
-- REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,857 ms) não é menor que a maior dispersão entre as repetições (0,766 ms).
-- GraphQL ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,975 ms) não é menor que a maior dispersão entre as repetições (0,766 ms).
+- REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (1,617 ms) não é menor que a maior dispersão entre as repetições (0,364 ms).
+- REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,897 ms) não é menor que a maior dispersão entre as repetições (0,809 ms).
+- gRPC e GraphQL são indistinguíveis nesta bancada em p50: a diferença de medianas (0,720 ms) não supera a maior dispersão entre as repetições (0,809 ms). gRPC ficou abaixo em 0 de 5 repetições.
 
 **Em p95:**
 
-- REST nível 2 ficou abaixo de gRPC nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,002 ms) não é menor que a maior dispersão entre as repetições (1,907 ms).
-- REST nível 2 e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (1,801 ms) não supera a maior dispersão entre as repetições (1,830 ms). REST nível 2 ficou abaixo em 5 de 5 repetições.
-- gRPC e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (1,201 ms) não supera a maior dispersão entre as repetições (1,907 ms). gRPC ficou abaixo em 0 de 5 repetições.
+- REST nível 2 ficou abaixo de gRPC nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (2,168 ms) não é menor que a maior dispersão entre as repetições (2,150 ms).
+- REST nível 2 e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (1,773 ms) não supera a maior dispersão entre as repetições (2,063 ms). REST nível 2 ficou abaixo em 5 de 5 repetições.
+- gRPC e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (0,395 ms) não supera a maior dispersão entre as repetições (2,150 ms). gRPC ficou abaixo em 0 de 5 repetições.
 
 ---
 
@@ -455,23 +498,23 @@ que isso, e no sentido contrário.
 
 | Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
 |---|---|---|---|
-| REST nível 2 | **2,173** | 1,912 – 2,345 | 0,433 |
-| GraphQL | **6,747** | 6,556 – 7,545 | 0,989 |
-| gRPC | **7,431** | 7,375 – 7,664 | 0,289 |
+| REST nível 2 | **2,363** | 2,233 – 2,900 | 0,667 |
+| GraphQL | **6,919** | 6,688 – 7,652 | 0,964 |
+| gRPC | **7,904** | 7,295 – 8,216 | 0,921 |
 
 ### p95
 
 | Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
 |---|---|---|---|
-| REST nível 2 | **5,390** | 4,403 – 6,795 | 2,392 |
-| gRPC | **10,302** | 9,630 – 13,467 | 3,837 |
-| GraphQL | **14,279** | 13,513 – 16,012 | 2,499 |
+| REST nível 2 | **5,774** | 5,480 – 8,757 | 3,277 |
+| gRPC | **11,657** | 9,274 – 14,801 | 5,527 |
+| GraphQL | **14,320** | 14,059 – 16,315 | 2,256 |
 
 ### Os bytes do fio, como leitura secundária
 
 | Estilo | Bytes recebidos por repetição (mediana das 5) | Intervalo (min–max) |
 |---|---|---|
-| gRPC | **8.296.477** | 8.296.247 – 8.296.494 |
+| gRPC | **8.296.443** | 8.296.247 – 8.296.460 |
 | GraphQL | **16.080.000** | 16.080.000 – 16.080.000 |
 | REST nível 2 | **20.952.000** | 20.952.000 – 20.952.000 |
 
@@ -486,15 +529,15 @@ o lado que recebe menos bytes não é o lado que termina mais cedo.
 
 **Em p50:**
 
-- REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (5,258 ms) não é menor que a maior dispersão entre as repetições (0,433 ms).
-- REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (4,574 ms) não é menor que a maior dispersão entre as repetições (0,989 ms).
-- gRPC e GraphQL são indistinguíveis nesta bancada em p50: a diferença de medianas (0,684 ms) não supera a maior dispersão entre as repetições (0,989 ms). gRPC ficou abaixo em 0 de 5 repetições.
+- REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (5,541 ms) não é menor que a maior dispersão entre as repetições (0,921 ms).
+- REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (4,556 ms) não é menor que a maior dispersão entre as repetições (0,964 ms).
+- GraphQL ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,985 ms) não é menor que a maior dispersão entre as repetições (0,964 ms).
 
 **Em p95:**
 
-- REST nível 2 ficou abaixo de gRPC nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (4,912 ms) não é menor que a maior dispersão entre as repetições (3,837 ms).
-- REST nível 2 ficou abaixo de GraphQL nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (8,889 ms) não é menor que a maior dispersão entre as repetições (2,499 ms).
-- gRPC ficou abaixo de GraphQL nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,977 ms) não é menor que a maior dispersão entre as repetições (3,837 ms).
+- REST nível 2 ficou abaixo de gRPC nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (5,883 ms) não é menor que a maior dispersão entre as repetições (5,527 ms).
+- REST nível 2 ficou abaixo de GraphQL nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (8,546 ms) não é menor que a maior dispersão entre as repetições (3,277 ms).
+- gRPC e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (2,663 ms) não supera a maior dispersão entre as repetições (5,527 ms). gRPC ficou abaixo em 4 de 5 repetições.
 
 ### A leitura
 
@@ -540,25 +583,25 @@ repositório.
 
 | Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
 |---|---|---|---|
-| GraphQL | **2,484** | 2,461 – 2,639 | 0,178 |
-| REST nível 2 | **4,610** | 4,350 – 4,718 | 0,368 |
+| GraphQL | **2,527** | 2,427 – 2,757 | 0,330 |
+| REST nível 2 | **4,581** | 4,408 – 4,924 | 0,516 |
 
 ### p95
 
 | Estilo | Mediana das 5 | Intervalo (min–max) | Dispersão |
 |---|---|---|---|
-| GraphQL | **5,232** | 5,018 – 5,477 | 0,459 |
-| REST nível 2 | **8,795** | 8,387 – 9,014 | 0,627 |
+| GraphQL | **5,326** | 5,044 – 5,902 | 0,858 |
+| REST nível 2 | **8,695** | 8,474 – 9,601 | 1,127 |
 
 ### O que esta bancada separou — cenário C
 
 **Em p50:**
 
-- GraphQL ficou abaixo de REST nível 2 nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (2,126 ms) não é menor que a maior dispersão entre as repetições (0,368 ms).
+- GraphQL ficou abaixo de REST nível 2 nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (2,054 ms) não é menor que a maior dispersão entre as repetições (0,516 ms).
 
 **Em p95:**
 
-- GraphQL ficou abaixo de REST nível 2 nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,563 ms) não é menor que a maior dispersão entre as repetições (0,627 ms).
+- GraphQL ficou abaixo de REST nível 2 nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,369 ms) não é menor que a maior dispersão entre as repetições (1,127 ms).
 
 ### A leitura, publicada como achado e não como decepção
 
@@ -667,7 +710,7 @@ intervalos, cada um com e sem keep-alive, contra a mesma transição
 |---|---|---|---|
 | push por WebSocket | **1,000** | 1,000 – 1,000 | 0,000 |
 | polling a cada 50 ms (keep-alive ligado) | **51,000** | 50,000 – 51,000 | 1,000 |
-| polling a cada 50 ms (keep-alive desligado) | **51,000** | 51,000 – 51,000 | 0,000 |
+| polling a cada 50 ms (keep-alive desligado) | **51,000** | 50,000 – 51,000 | 1,000 |
 | polling a cada 100 ms (keep-alive ligado) | **101,000** | 101,000 – 101,000 | 0,000 |
 | polling a cada 100 ms (keep-alive desligado) | **101,000** | 101,000 – 101,000 | 0,000 |
 | polling a cada 250 ms (keep-alive ligado) | **251,000** | 251,000 – 251,000 | 0,000 |
@@ -681,13 +724,13 @@ intervalos, cada um com e sem keep-alive, contra a mesma transição
 |---|---|---|---|
 | push por WebSocket | **1,000** | 1,000 – 1,000 | 0,000 |
 | polling a cada 50 ms (keep-alive ligado) | **52,000** | 52,000 – 52,000 | 0,000 |
-| polling a cada 50 ms (keep-alive desligado) | **52,000** | 51,800 – 52,000 | 0,200 |
+| polling a cada 50 ms (keep-alive desligado) | **52,000** | 51,000 – 52,000 | 1,000 |
 | polling a cada 100 ms (keep-alive ligado) | **102,000** | 102,000 – 102,000 | 0,000 |
 | polling a cada 100 ms (keep-alive desligado) | **102,000** | 102,000 – 102,800 | 0,800 |
-| polling a cada 250 ms (keep-alive ligado) | **252,000** | 252,000 – 253,000 | 1,000 |
-| polling a cada 250 ms (keep-alive desligado) | **252,800** | 252,000 – 252,800 | 0,800 |
-| polling a cada 500 ms (keep-alive ligado) | **502,000** | 502,000 – 503,000 | 1,000 |
-| polling a cada 500 ms (keep-alive desligado) | **502,000** | 502,000 – 502,000 | 0,000 |
+| polling a cada 250 ms (keep-alive ligado) | **252,000** | 252,000 – 252,000 | 0,000 |
+| polling a cada 250 ms (keep-alive desligado) | **252,000** | 252,000 – 252,800 | 0,800 |
+| polling a cada 500 ms (keep-alive ligado) | **502,000** | 502,000 – 502,800 | 0,800 |
+| polling a cada 500 ms (keep-alive desligado) | **502,000** | 502,000 – 503,000 | 1,000 |
 
 ### As leituras que não são o atraso
 
@@ -696,22 +739,22 @@ intervalos, cada um com e sem keep-alive, contra a mesma transição
 | Leitura | Mediana das 5 | Intervalo (min–max) |
 |---|---|---|
 | `setupMedian` — abrir a conexão e receber `subscribed` | 1,000 | 1,000 – 1,000 |
-| `wsHandshakeMedian` — só o aperto de mão, medido pelo Go do k6 | 0,398 | 0,367 – 0,409 |
-| `transitionRequestMedian` — a ida do `PATCH`, que entra nos dois lados | 0,665 | 0,573 – 0,755 |
-| `eventsBeforePatchResponse` — iterações (de 45) em que o evento chegou antes da resposta do `PATCH` | **10** | 6 – 11 |
+| `wsHandshakeMedian` — só o aperto de mão, medido pelo Go do k6 | 0,404 | 0,386 – 0,421 |
+| `transitionRequestMedian` — a ida do `PATCH`, que entra nos dois lados | 0,637 | 0,626 – 0,717 |
+| `eventsBeforePatchResponse` — iterações (de 45) em que o evento chegou antes da resposta do `PATCH` | **8** | 4 – 9 |
 
 **O que o polling paga, por intervalo:**
 
 | Estilo | `pollPeriodMedian` | `pollsUntilDiscovery` (mediana / máx) | `pollConnectingMedian` | `transitionRequestMedian` |
 |---|---|---|---|---|
-| polling a cada 50 ms (keep-alive ligado) | 50,000 | 1 / 1 | 0,000 | 0,670 |
-| polling a cada 50 ms (keep-alive desligado) | 50,000 | 1 / 1 | 0,211 | 0,626 |
-| polling a cada 100 ms (keep-alive ligado) | 101,000 | 1 / 1 | 0,000 | 0,694 |
-| polling a cada 100 ms (keep-alive desligado) | 101,000 | 1 / 1 | 0,244 | 0,684 |
-| polling a cada 250 ms (keep-alive ligado) | 251,000 | 1 / 1 | 0,000 | 0,695 |
-| polling a cada 250 ms (keep-alive desligado) | 251,000 | 1 / 1 | 0,249 | 0,668 |
-| polling a cada 500 ms (keep-alive ligado) | 501,000 | 1 / 1 | 0,000 | 0,615 |
-| polling a cada 500 ms (keep-alive desligado) | 501,000 | 1 / 1 | 0,255 | 0,612 |
+| polling a cada 50 ms (keep-alive ligado) | 50,000 | 1 / 1 | 0,000 | 0,684 |
+| polling a cada 50 ms (keep-alive desligado) | 50,000 | 1 / 1 | 0,212 | 0,678 |
+| polling a cada 100 ms (keep-alive ligado) | 101,000 | 1 / 1 | 0,000 | 0,668 |
+| polling a cada 100 ms (keep-alive desligado) | 101,000 | 1 / 1 | 0,242 | 0,678 |
+| polling a cada 250 ms (keep-alive ligado) | 251,000 | 1 / 1 | 0,000 | 0,656 |
+| polling a cada 250 ms (keep-alive desligado) | 251,000 | 1 / 1 | 0,254 | 0,653 |
+| polling a cada 500 ms (keep-alive ligado) | 501,000 | 1 / 1 | 0,000 | 0,606 |
+| polling a cada 500 ms (keep-alive desligado) | 501,000 | 1 / 1 | 0,257 | 0,641 |
 
 
 `pollPeriodMedian` existe por uma razão específica: é o período de polling
@@ -730,7 +773,7 @@ benchmark que `run.ts` deliberadamente não fixa.
 - push por WebSocket ficou abaixo de polling a cada 100 ms (keep-alive ligado) nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (100,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms).
 - push por WebSocket ficou abaixo de polling a cada 250 ms (keep-alive ligado) nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (250,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms).
 - push por WebSocket ficou abaixo de polling a cada 500 ms (keep-alive ligado) nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (500,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms).
-- polling a cada 50 ms (keep-alive ligado) e polling a cada 50 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 50 ms (keep-alive ligado) ficou abaixo em 1 de 5 repetições.
+- polling a cada 50 ms (keep-alive ligado) e polling a cada 50 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 50 ms (keep-alive ligado) ficou abaixo em 2 de 5 repetições.
 - polling a cada 100 ms (keep-alive ligado) e polling a cada 100 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,000 ms). polling a cada 100 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições.
 - polling a cada 250 ms (keep-alive ligado) e polling a cada 250 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,000 ms). polling a cada 250 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições.
 - polling a cada 500 ms (keep-alive ligado) e polling a cada 500 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,000 ms). polling a cada 500 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições.
@@ -739,12 +782,12 @@ benchmark que `run.ts` deliberadamente não fixa.
 
 - push por WebSocket ficou abaixo de polling a cada 50 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (51,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms).
 - push por WebSocket ficou abaixo de polling a cada 100 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (101,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms).
-- push por WebSocket ficou abaixo de polling a cada 250 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (251,000 ms) não é menor que a maior dispersão entre as repetições (1,000 ms).
-- push por WebSocket ficou abaixo de polling a cada 500 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (501,000 ms) não é menor que a maior dispersão entre as repetições (1,000 ms).
-- polling a cada 50 ms (keep-alive ligado) e polling a cada 50 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,200 ms). polling a cada 50 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições.
+- push por WebSocket ficou abaixo de polling a cada 250 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (251,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms).
+- push por WebSocket ficou abaixo de polling a cada 500 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (501,000 ms) não é menor que a maior dispersão entre as repetições (0,800 ms).
+- polling a cada 50 ms (keep-alive ligado) e polling a cada 50 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 50 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições.
 - polling a cada 100 ms (keep-alive ligado) e polling a cada 100 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,800 ms). polling a cada 100 ms (keep-alive ligado) ficou abaixo em 1 de 5 repetições.
-- polling a cada 250 ms (keep-alive ligado) e polling a cada 250 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,800 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 250 ms (keep-alive ligado) ficou abaixo em 2 de 5 repetições.
-- polling a cada 500 ms (keep-alive ligado) e polling a cada 500 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 500 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições.
+- polling a cada 250 ms (keep-alive ligado) e polling a cada 250 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,800 ms). polling a cada 250 ms (keep-alive ligado) ficou abaixo em 1 de 5 repetições.
+- polling a cada 500 ms (keep-alive ligado) e polling a cada 500 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 500 ms (keep-alive ligado) ficou abaixo em 1 de 5 repetições.
 
 ### A leitura
 
@@ -881,3 +924,23 @@ o artefato publica dispersão ao lado de cada número.
 Se a regeneração mudar algum veredito de indistinguibilidade, `yarn test`
 fica vermelho até que as frases deste arquivo sejam atualizadas a partir do
 novo `results.json`. É o que substitui o guarda de diff.
+
+## Onde estes números foram usados — e onde não foram
+
+[`docs/adr-001-escolha-de-estilo-de-api.md`](../../docs/adr-001-escolha-de-estilo-de-api.md)
+é o veredito do repositório: a escolha de estilo por fluxo, com o campo do
+`results.json` que sustenta cada uma. Duas coisas que ele faz com os números
+deste arquivo e que vale conhecer antes de citá-los:
+
+- **Ele usa a leitura de latência onde ela cabe** — para apoiar REST nível 2
+  na leitura (cenários A e B) e GraphQL na visão composta (cenário C, com a
+  ressalva de que a magnitude não transporta) — e **declara que o cenário D
+  não decidiu nada**: o fluxo de notificação é do WebSocket por uma
+  propriedade estrutural medida em `benchmark/notification/` (polling entrega
+  estado, push entrega transições), não por milissegundos.
+- **Ele declara a contradição em vez de escondê-la.** A tabela de abertura do
+  README raiz dá "solicitar exame" ao gRPC, e estes números dizem que o gRPC
+  tem a maior mediana em todos os cenários de que ele participa, sem a regra
+  nunca o colocar abaixo de ninguém — inclusive no cenário B, onde a vantagem
+  de bytes dele é maior. A escolha nunca foi por desempenho, e o ADR diz isso
+  com todas as letras.

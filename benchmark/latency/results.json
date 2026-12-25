@@ -18,11 +18,11 @@
     "logicalCpusUnderTest": 16,
     "dockerServerVersion": "29.10.2"
   },
-  "sameDataNote": "Os cenarios B, C e D medem, em tempo, EXATAMENTE os dados que benchmark/payload/, benchmark/roundtrips/ e benchmark/notification/ mediram em bytes, em requisicoes e em ciclos. Os parametros sao LIDOS daqueles artefatos, nao reescritos aqui, e benchmark/latency/same-data.ts recusa a medicao se o que os servicos respondem divergir do que aqueles artefatos publicaram. Campo `sameDataGuard` em cada cenario.",
+  "sameDataNote": "Os QUATRO cenarios medem, em tempo, EXATAMENTE os dados que benchmark/payload/, benchmark/roundtrips/ e benchmark/notification/ mediram em bytes, em requisicoes e em ciclos. Os parametros sao LIDOS daqueles artefatos, nao reescritos aqui, e benchmark/latency/same-data.ts recusa a medicao se o que os servicos respondem divergir do que aqueles artefatos publicaram. Campo `sameDataGuard` em cada cenario — inclusive no A, que ate a Task 4 carregava o id do exame como constante escrita a mao e era a unica ligacao de prosa entre os artefatos.",
   "scenarioA": {
     "operation": "ler um exame",
     "examId": "EXM-00001",
-    "note": "O mesmo exame do cenario A de benchmark/payload/, para que \"ler um exame\" signifique a mesma coisa nas duas medicoes.",
+    "note": "O mesmo exame do cenario A de benchmark/payload/, para que \"ler um exame\" signifique a mesma coisa nas duas medicoes — e LIDO daquele artefato, nao reescrito aqui: ver sameDataGuard.",
     "load": {
       "vus": 10,
       "warmupIterationsPerVu": 20,
@@ -97,6 +97,16 @@
         }
       }
     },
+    "sameDataGuard": {
+      "note": "O id NAO esta escrito neste repositorio duas vezes: ele e lido de benchmark/payload/results.json (o cenario de restShape \"single\") e passado ao k6. A guarda assertSameReadOne compara o que cada um dos tres servicos DEVOLVEU com o que aquele artefato publicou, e LANCA em vez de publicar se divergirem. Ate a Task 4 esta era a unica das quatro ligacoes entre este benchmark e os irmaos que era comentario em vez de guarda — um GET apontado para outro exame responde 200, depressa, e publicaria uma mediana plausivel com todas as verificacoes verdes.",
+      "publishedIn": "benchmark/payload/results.json",
+      "examId": "EXM-00001",
+      "matchedBy": [
+        "rest-level-2",
+        "grpc",
+        "graphql"
+      ]
+    },
     "networkProbe": {
       "note": "Um container k6 de 1 VU, na rede do compose, rodando o MESMO script do cenario contra o nome do servico — exatamente o caminho que vai ser medido. A sondagem do host prova que o processo esta de pe; esta prova que o k6 chega nele e recebe o corpo certo. `attempts: 1` significa que ja estava de pe na primeira tentativa.",
       "iterationsSpentProbing": 6,
@@ -124,30 +134,30 @@
         "durationMetric": "http_req_duration",
         "p50": {
           "repetitions": 5,
-          "median": 1.093,
-          "min": 0.964,
-          "max": 1.48,
-          "spread": 0.516,
+          "median": 1.048,
+          "min": 1.032,
+          "max": 1.19,
+          "spread": 0.158,
           "samples": [
-            1.247,
-            1.093,
-            1.053,
-            0.964,
-            1.48
+            1.19,
+            1.042,
+            1.032,
+            1.048,
+            1.066
           ]
         },
         "p95": {
           "repetitions": 5,
-          "median": 2.437,
-          "min": 2.001,
-          "max": 3.461,
-          "spread": 1.46,
+          "median": 2.438,
+          "min": 2.222,
+          "max": 3.155,
+          "spread": 0.933,
           "samples": [
-            3.212,
-            2.437,
-            2.376,
-            2.001,
-            3.461
+            3.155,
+            2.438,
+            2.424,
+            2.222,
+            2.602
           ]
         },
         "checks": {
@@ -176,16 +186,16 @@
         },
         "iterationDurationP95": {
           "repetitions": 5,
-          "median": 2.521,
-          "min": 2.082,
-          "max": 3.554,
-          "spread": 1.472,
+          "median": 2.528,
+          "min": 2.314,
+          "max": 3.24,
+          "spread": 0.926,
           "samples": [
-            3.296,
-            2.521,
-            2.449,
-            2.082,
-            3.554
+            3.24,
+            2.528,
+            2.507,
+            2.314,
+            2.693
           ]
         }
       },
@@ -196,30 +206,30 @@
         "durationMetric": "grpc_req_duration",
         "p50": {
           "repetitions": 5,
-          "median": 2.925,
-          "min": 2.487,
-          "max": 3.158,
-          "spread": 0.671,
+          "median": 2.665,
+          "min": 2.348,
+          "max": 2.712,
+          "spread": 0.364,
           "samples": [
-            2.925,
-            2.487,
-            3.158,
-            2.959,
-            2.91
+            2.682,
+            2.665,
+            2.348,
+            2.712,
+            2.437
           ]
         },
         "p95": {
           "repetitions": 5,
-          "median": 5.439,
-          "min": 4.297,
-          "max": 6.204,
-          "spread": 1.907,
+          "median": 4.606,
+          "min": 3.965,
+          "max": 6.115,
+          "spread": 2.15,
           "samples": [
-            6.204,
-            4.297,
-            5.439,
-            4.468,
-            5.703
+            6.115,
+            4.495,
+            4.606,
+            3.965,
+            5.574
           ]
         },
         "checks": {
@@ -248,16 +258,16 @@
         },
         "iterationDurationP95": {
           "repetitions": 5,
-          "median": 5.543,
-          "min": 4.389,
-          "max": 6.326,
-          "spread": 1.937,
+          "median": 4.679,
+          "min": 4.053,
+          "max": 6.19,
+          "spread": 2.137,
           "samples": [
-            6.326,
-            4.389,
-            5.543,
-            4.535,
-            5.797
+            6.19,
+            4.602,
+            4.679,
+            4.053,
+            5.654
           ]
         }
       },
@@ -268,30 +278,30 @@
         "durationMetric": "http_req_duration",
         "p50": {
           "repetitions": 5,
-          "median": 1.95,
-          "min": 1.874,
-          "max": 2.64,
-          "spread": 0.766,
+          "median": 1.945,
+          "min": 1.856,
+          "max": 2.665,
+          "spread": 0.809,
           "samples": [
-            2.64,
-            1.95,
-            2.021,
-            1.875,
-            1.874
+            2.665,
+            1.945,
+            2.044,
+            1.856,
+            1.886
           ]
         },
         "p95": {
           "repetitions": 5,
-          "median": 4.238,
-          "min": 3.897,
-          "max": 5.727,
-          "spread": 1.83,
+          "median": 4.211,
+          "min": 3.834,
+          "max": 5.897,
+          "spread": 2.063,
           "samples": [
-            5.727,
-            3.988,
-            4.313,
-            3.897,
-            4.238
+            5.897,
+            3.934,
+            4.449,
+            3.834,
+            4.211
           ]
         },
         "checks": {
@@ -320,16 +330,16 @@
         },
         "iterationDurationP95": {
           "repetitions": 5,
-          "median": 4.357,
-          "min": 3.987,
-          "max": 5.874,
-          "spread": 1.887,
+          "median": 4.298,
+          "min": 3.922,
+          "max": 6.005,
+          "spread": 2.083,
           "samples": [
-            5.874,
-            4.118,
-            4.389,
-            3.987,
-            4.357
+            6.005,
+            4.026,
+            4.536,
+            3.922,
+            4.298
           ]
         }
       }
@@ -339,103 +349,103 @@
         "statistic": "p50",
         "a": "REST nível 2",
         "b": "gRPC",
-        "medianA": 1.093,
-        "medianB": 2.925,
-        "medianDifference": 1.832,
-        "spreadA": 0.516,
-        "spreadB": 0.671,
-        "largestSpread": 0.671,
+        "medianA": 1.048,
+        "medianB": 2.665,
+        "medianDifference": 1.617,
+        "spreadA": 0.158,
+        "spreadB": 0.364,
+        "largestSpread": 0.364,
         "indistinguishable": false,
         "lower": "REST nível 2",
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (1,832 ms) não é menor que a maior dispersão entre as repetições (0,671 ms)."
+        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (1,617 ms) não é menor que a maior dispersão entre as repetições (0,364 ms)."
       },
       {
         "statistic": "p50",
         "a": "REST nível 2",
         "b": "GraphQL",
-        "medianA": 1.093,
-        "medianB": 1.95,
-        "medianDifference": 0.857,
-        "spreadA": 0.516,
-        "spreadB": 0.766,
-        "largestSpread": 0.766,
+        "medianA": 1.048,
+        "medianB": 1.945,
+        "medianDifference": 0.897,
+        "spreadA": 0.158,
+        "spreadB": 0.809,
+        "largestSpread": 0.809,
         "indistinguishable": false,
         "lower": "REST nível 2",
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,857 ms) não é menor que a maior dispersão entre as repetições (0,766 ms)."
+        "claim": "REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,897 ms) não é menor que a maior dispersão entre as repetições (0,809 ms)."
       },
       {
         "statistic": "p50",
         "a": "gRPC",
         "b": "GraphQL",
-        "medianA": 2.925,
-        "medianB": 1.95,
-        "medianDifference": 0.975,
-        "spreadA": 0.671,
-        "spreadB": 0.766,
-        "largestSpread": 0.766,
-        "indistinguishable": false,
-        "lower": "GraphQL",
+        "medianA": 2.665,
+        "medianB": 1.945,
+        "medianDifference": 0.72,
+        "spreadA": 0.364,
+        "spreadB": 0.809,
+        "largestSpread": 0.809,
+        "indistinguishable": true,
+        "lower": null,
         "repetitions": 5,
         "repetitionsWhereALower": 0,
         "repetitionsWhereBLower": 5,
-        "claim": "GraphQL ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,975 ms) não é menor que a maior dispersão entre as repetições (0,766 ms)."
+        "claim": "gRPC e GraphQL são indistinguíveis nesta bancada em p50: a diferença de medianas (0,720 ms) não supera a maior dispersão entre as repetições (0,809 ms). gRPC ficou abaixo em 0 de 5 repetições."
       },
       {
         "statistic": "p95",
         "a": "REST nível 2",
         "b": "gRPC",
-        "medianA": 2.437,
-        "medianB": 5.439,
-        "medianDifference": 3.002,
-        "spreadA": 1.46,
-        "spreadB": 1.907,
-        "largestSpread": 1.907,
+        "medianA": 2.438,
+        "medianB": 4.606,
+        "medianDifference": 2.168,
+        "spreadA": 0.933,
+        "spreadB": 2.15,
+        "largestSpread": 2.15,
         "indistinguishable": false,
         "lower": "REST nível 2",
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,002 ms) não é menor que a maior dispersão entre as repetições (1,907 ms)."
+        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (2,168 ms) não é menor que a maior dispersão entre as repetições (2,150 ms)."
       },
       {
         "statistic": "p95",
         "a": "REST nível 2",
         "b": "GraphQL",
-        "medianA": 2.437,
-        "medianB": 4.238,
-        "medianDifference": 1.801,
-        "spreadA": 1.46,
-        "spreadB": 1.83,
-        "largestSpread": 1.83,
+        "medianA": 2.438,
+        "medianB": 4.211,
+        "medianDifference": 1.773,
+        "spreadA": 0.933,
+        "spreadB": 2.063,
+        "largestSpread": 2.063,
         "indistinguishable": true,
         "lower": null,
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "REST nível 2 e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (1,801 ms) não supera a maior dispersão entre as repetições (1,830 ms). REST nível 2 ficou abaixo em 5 de 5 repetições."
+        "claim": "REST nível 2 e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (1,773 ms) não supera a maior dispersão entre as repetições (2,063 ms). REST nível 2 ficou abaixo em 5 de 5 repetições."
       },
       {
         "statistic": "p95",
         "a": "gRPC",
         "b": "GraphQL",
-        "medianA": 5.439,
-        "medianB": 4.238,
-        "medianDifference": 1.201,
-        "spreadA": 1.907,
-        "spreadB": 1.83,
-        "largestSpread": 1.907,
+        "medianA": 4.606,
+        "medianB": 4.211,
+        "medianDifference": 0.395,
+        "spreadA": 2.15,
+        "spreadB": 2.063,
+        "largestSpread": 2.15,
         "indistinguishable": true,
         "lower": null,
         "repetitions": 5,
         "repetitionsWhereALower": 0,
         "repetitionsWhereBLower": 5,
-        "claim": "gRPC e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (1,201 ms) não supera a maior dispersão entre as repetições (1,907 ms). gRPC ficou abaixo em 0 de 5 repetições."
+        "claim": "gRPC e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (0,395 ms) não supera a maior dispersão entre as repetições (2,150 ms). gRPC ficou abaixo em 0 de 5 repetições."
       }
     ],
     "comparisonsNote": "Pares, e nao um ranking. A relacao \"indistinguivel\" NAO e transitiva: A ~ B e B ~ C nao implicam A ~ C, e uma ordenacao total dos estilos esconderia exatamente isso. Cada frase em `claim` sai de aggregate.ts e e a mesma que o README cita palavra por palavra — aggregate.spec.ts falha se divergirem.",
@@ -610,30 +620,30 @@
         "durationMetric": "http_req_duration",
         "p50": {
           "repetitions": 5,
-          "median": 2.173,
-          "min": 1.912,
-          "max": 2.345,
-          "spread": 0.433,
+          "median": 2.363,
+          "min": 2.233,
+          "max": 2.9,
+          "spread": 0.667,
           "samples": [
-            2.345,
-            2.21,
-            1.912,
-            1.927,
-            2.173
+            2.835,
+            2.9,
+            2.363,
+            2.283,
+            2.233
           ]
         },
         "p95": {
           "repetitions": 5,
-          "median": 5.39,
-          "min": 4.403,
-          "max": 6.795,
-          "spread": 2.392,
+          "median": 5.774,
+          "min": 5.48,
+          "max": 8.757,
+          "spread": 3.277,
           "samples": [
-            5.797,
-            5.39,
-            4.403,
-            4.484,
-            6.795
+            7.206,
+            8.757,
+            5.774,
+            5.48,
+            5.539
           ]
         },
         "checks": {
@@ -662,16 +672,16 @@
         },
         "iterationDurationP95": {
           "repetitions": 5,
-          "median": 6.089,
-          "min": 5.21,
-          "max": 7.448,
-          "spread": 2.238,
+          "median": 6.473,
+          "min": 6.197,
+          "max": 9.31,
+          "spread": 3.113,
           "samples": [
-            6.457,
-            6.089,
-            5.21,
-            5.216,
-            7.448
+            7.828,
+            9.31,
+            6.473,
+            6.197,
+            6.215
           ]
         },
         "extraReadings": {
@@ -698,30 +708,30 @@
         "durationMetric": "grpc_req_duration",
         "p50": {
           "repetitions": 5,
-          "median": 7.431,
-          "min": 7.375,
-          "max": 7.664,
-          "spread": 0.289,
+          "median": 7.904,
+          "min": 7.295,
+          "max": 8.216,
+          "spread": 0.921,
           "samples": [
-            7.664,
-            7.375,
-            7.431,
-            7.427,
-            7.522
+            7.492,
+            7.295,
+            8.216,
+            7.904,
+            7.956
           ]
         },
         "p95": {
           "repetitions": 5,
-          "median": 10.302,
-          "min": 9.63,
-          "max": 13.467,
-          "spread": 3.837,
+          "median": 11.657,
+          "min": 9.274,
+          "max": 14.801,
+          "spread": 5.527,
           "samples": [
-            12.777,
-            9.63,
-            10.302,
-            9.915,
-            13.467
+            10.579,
+            9.274,
+            14.801,
+            11.657,
+            12.072
           ]
         },
         "checks": {
@@ -750,31 +760,31 @@
         },
         "iterationDurationP95": {
           "repetitions": 5,
-          "median": 10.893,
-          "min": 9.996,
-          "max": 13.837,
-          "spread": 3.841,
+          "median": 12.124,
+          "min": 9.922,
+          "max": 15.24,
+          "spread": 5.318,
           "samples": [
-            13.161,
-            9.996,
-            10.893,
-            10.414,
-            13.837
+            11.128,
+            9.922,
+            15.24,
+            12.124,
+            12.526
           ]
         },
         "extraReadings": {
           "dataReceivedBytes": {
             "repetitions": 5,
-            "median": 8296477,
+            "median": 8296443,
             "min": 8296247,
-            "max": 8296494,
-            "spread": 247,
+            "max": 8296460,
+            "spread": 213,
             "samples": [
-              8296477,
-              8296494,
-              8296477,
-              8296247,
-              8296494
+              8296460,
+              8296460,
+              8296443,
+              8296437,
+              8296247
             ]
           }
         }
@@ -786,30 +796,30 @@
         "durationMetric": "http_req_duration",
         "p50": {
           "repetitions": 5,
-          "median": 6.747,
-          "min": 6.556,
-          "max": 7.545,
-          "spread": 0.989,
+          "median": 6.919,
+          "min": 6.688,
+          "max": 7.652,
+          "spread": 0.964,
           "samples": [
-            7.545,
-            7.102,
-            6.747,
-            6.556,
-            6.619
+            6.919,
+            6.698,
+            6.688,
+            7.652,
+            7.202
           ]
         },
         "p95": {
           "repetitions": 5,
-          "median": 14.279,
-          "min": 13.513,
-          "max": 16.012,
-          "spread": 2.499,
+          "median": 14.32,
+          "min": 14.059,
+          "max": 16.315,
+          "spread": 2.256,
           "samples": [
-            16.012,
-            14.64,
-            14.279,
-            13.513,
-            13.797
+            14.32,
+            14.059,
+            14.197,
+            16.315,
+            14.843
           ]
         },
         "checks": {
@@ -838,16 +848,16 @@
         },
         "iterationDurationP95": {
           "repetitions": 5,
-          "median": 14.789,
-          "min": 13.966,
-          "max": 16.472,
-          "spread": 2.506,
+          "median": 14.743,
+          "min": 14.521,
+          "max": 16.785,
+          "spread": 2.264,
           "samples": [
-            16.472,
-            15.093,
-            14.789,
-            13.966,
-            14.228
+            14.743,
+            14.521,
+            14.609,
+            16.785,
+            15.315
           ]
         },
         "extraReadings": {
@@ -873,103 +883,103 @@
         "statistic": "p50",
         "a": "REST nível 2",
         "b": "gRPC",
-        "medianA": 2.173,
-        "medianB": 7.431,
-        "medianDifference": 5.258,
-        "spreadA": 0.433,
-        "spreadB": 0.289,
-        "largestSpread": 0.433,
+        "medianA": 2.363,
+        "medianB": 7.904,
+        "medianDifference": 5.541,
+        "spreadA": 0.667,
+        "spreadB": 0.921,
+        "largestSpread": 0.921,
         "indistinguishable": false,
         "lower": "REST nível 2",
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (5,258 ms) não é menor que a maior dispersão entre as repetições (0,433 ms)."
+        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (5,541 ms) não é menor que a maior dispersão entre as repetições (0,921 ms)."
       },
       {
         "statistic": "p50",
         "a": "REST nível 2",
         "b": "GraphQL",
-        "medianA": 2.173,
-        "medianB": 6.747,
-        "medianDifference": 4.574,
-        "spreadA": 0.433,
-        "spreadB": 0.989,
-        "largestSpread": 0.989,
+        "medianA": 2.363,
+        "medianB": 6.919,
+        "medianDifference": 4.556,
+        "spreadA": 0.667,
+        "spreadB": 0.964,
+        "largestSpread": 0.964,
         "indistinguishable": false,
         "lower": "REST nível 2",
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (4,574 ms) não é menor que a maior dispersão entre as repetições (0,989 ms)."
+        "claim": "REST nível 2 ficou abaixo de GraphQL nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (4,556 ms) não é menor que a maior dispersão entre as repetições (0,964 ms)."
       },
       {
         "statistic": "p50",
         "a": "gRPC",
         "b": "GraphQL",
-        "medianA": 7.431,
-        "medianB": 6.747,
-        "medianDifference": 0.684,
-        "spreadA": 0.289,
-        "spreadB": 0.989,
-        "largestSpread": 0.989,
-        "indistinguishable": true,
-        "lower": null,
+        "medianA": 7.904,
+        "medianB": 6.919,
+        "medianDifference": 0.985,
+        "spreadA": 0.921,
+        "spreadB": 0.964,
+        "largestSpread": 0.964,
+        "indistinguishable": false,
+        "lower": "GraphQL",
         "repetitions": 5,
         "repetitionsWhereALower": 0,
         "repetitionsWhereBLower": 5,
-        "claim": "gRPC e GraphQL são indistinguíveis nesta bancada em p50: a diferença de medianas (0,684 ms) não supera a maior dispersão entre as repetições (0,989 ms). gRPC ficou abaixo em 0 de 5 repetições."
+        "claim": "GraphQL ficou abaixo de gRPC nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (0,985 ms) não é menor que a maior dispersão entre as repetições (0,964 ms)."
       },
       {
         "statistic": "p95",
         "a": "REST nível 2",
         "b": "gRPC",
-        "medianA": 5.39,
-        "medianB": 10.302,
-        "medianDifference": 4.912,
-        "spreadA": 2.392,
-        "spreadB": 3.837,
-        "largestSpread": 3.837,
+        "medianA": 5.774,
+        "medianB": 11.657,
+        "medianDifference": 5.883,
+        "spreadA": 3.277,
+        "spreadB": 5.527,
+        "largestSpread": 5.527,
         "indistinguishable": false,
         "lower": "REST nível 2",
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (4,912 ms) não é menor que a maior dispersão entre as repetições (3,837 ms)."
+        "claim": "REST nível 2 ficou abaixo de gRPC nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (5,883 ms) não é menor que a maior dispersão entre as repetições (5,527 ms)."
       },
       {
         "statistic": "p95",
         "a": "REST nível 2",
         "b": "GraphQL",
-        "medianA": 5.39,
-        "medianB": 14.279,
-        "medianDifference": 8.889,
-        "spreadA": 2.392,
-        "spreadB": 2.499,
-        "largestSpread": 2.499,
+        "medianA": 5.774,
+        "medianB": 14.32,
+        "medianDifference": 8.546,
+        "spreadA": 3.277,
+        "spreadB": 2.256,
+        "largestSpread": 3.277,
         "indistinguishable": false,
         "lower": "REST nível 2",
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "REST nível 2 ficou abaixo de GraphQL nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (8,889 ms) não é menor que a maior dispersão entre as repetições (2,499 ms)."
+        "claim": "REST nível 2 ficou abaixo de GraphQL nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (8,546 ms) não é menor que a maior dispersão entre as repetições (3,277 ms)."
       },
       {
         "statistic": "p95",
         "a": "gRPC",
         "b": "GraphQL",
-        "medianA": 10.302,
-        "medianB": 14.279,
-        "medianDifference": 3.977,
-        "spreadA": 3.837,
-        "spreadB": 2.499,
-        "largestSpread": 3.837,
-        "indistinguishable": false,
-        "lower": "gRPC",
+        "medianA": 11.657,
+        "medianB": 14.32,
+        "medianDifference": 2.663,
+        "spreadA": 5.527,
+        "spreadB": 2.256,
+        "largestSpread": 5.527,
+        "indistinguishable": true,
+        "lower": null,
         "repetitions": 5,
-        "repetitionsWhereALower": 5,
-        "repetitionsWhereBLower": 0,
-        "claim": "gRPC ficou abaixo de GraphQL nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,977 ms) não é menor que a maior dispersão entre as repetições (3,837 ms)."
+        "repetitionsWhereALower": 4,
+        "repetitionsWhereBLower": 1,
+        "claim": "gRPC e GraphQL são indistinguíveis nesta bancada em p95: a diferença de medianas (2,663 ms) não supera a maior dispersão entre as repetições (5,527 ms). gRPC ficou abaixo em 4 de 5 repetições."
       }
     ],
     "comparisonsNote": "Pares, e nao um ranking. A relacao \"indistinguivel\" NAO e transitiva: A ~ B e B ~ C nao implicam A ~ C, e uma ordenacao total dos estilos esconderia exatamente isso. Cada frase em `claim` sai de aggregate.ts e e a mesma que o README cita palavra por palavra — aggregate.spec.ts falha se divergirem.",
@@ -1108,30 +1118,30 @@
         "durationMetric": "composed_view_duration",
         "p50": {
           "repetitions": 5,
-          "median": 4.61,
-          "min": 4.35,
-          "max": 4.718,
-          "spread": 0.368,
+          "median": 4.581,
+          "min": 4.408,
+          "max": 4.924,
+          "spread": 0.516,
           "samples": [
-            4.681,
-            4.718,
-            4.61,
-            4.44,
-            4.35
+            4.924,
+            4.687,
+            4.408,
+            4.515,
+            4.581
           ]
         },
         "p95": {
           "repetitions": 5,
-          "median": 8.795,
-          "min": 8.387,
-          "max": 9.014,
-          "spread": 0.627,
+          "median": 8.695,
+          "min": 8.474,
+          "max": 9.601,
+          "spread": 1.127,
           "samples": [
-            8.856,
-            9.014,
-            8.795,
-            8.513,
-            8.387
+            9.601,
+            8.858,
+            8.474,
+            8.695,
+            8.668
           ]
         },
         "checks": {
@@ -1162,16 +1172,16 @@
         },
         "iterationDurationP95": {
           "repetitions": 5,
-          "median": 9.284,
-          "min": 8.807,
-          "max": 9.546,
-          "spread": 0.739,
+          "median": 9.155,
+          "min": 8.921,
+          "max": 10.039,
+          "spread": 1.118,
           "samples": [
-            9.286,
-            9.546,
-            9.284,
-            8.928,
-            8.807
+            10.039,
+            9.32,
+            8.921,
+            9.155,
+            9.07
           ]
         }
       },
@@ -1182,30 +1192,30 @@
         "durationMetric": "composed_view_duration",
         "p50": {
           "repetitions": 5,
-          "median": 2.484,
-          "min": 2.461,
-          "max": 2.639,
-          "spread": 0.178,
+          "median": 2.527,
+          "min": 2.427,
+          "max": 2.757,
+          "spread": 0.33,
           "samples": [
-            2.639,
-            2.556,
-            2.474,
-            2.484,
-            2.461
+            2.757,
+            2.586,
+            2.527,
+            2.495,
+            2.427
           ]
         },
         "p95": {
           "repetitions": 5,
-          "median": 5.232,
-          "min": 5.018,
-          "max": 5.477,
-          "spread": 0.459,
+          "median": 5.326,
+          "min": 5.044,
+          "max": 5.902,
+          "spread": 0.858,
           "samples": [
-            5.477,
-            5.232,
-            5.038,
-            5.447,
-            5.018
+            5.902,
+            5.326,
+            5.115,
+            5.394,
+            5.044
           ]
         },
         "checks": {
@@ -1236,16 +1246,16 @@
         },
         "iterationDurationP95": {
           "repetitions": 5,
-          "median": 5.372,
-          "min": 5.142,
-          "max": 5.643,
-          "spread": 0.501,
+          "median": 5.493,
+          "min": 5.179,
+          "max": 6.03,
+          "spread": 0.851,
           "samples": [
-            5.643,
-            5.372,
-            5.172,
-            5.626,
-            5.142
+            6.03,
+            5.493,
+            5.254,
+            5.53,
+            5.179
           ]
         }
       }
@@ -1255,35 +1265,35 @@
         "statistic": "p50",
         "a": "REST nível 2",
         "b": "GraphQL",
-        "medianA": 4.61,
-        "medianB": 2.484,
-        "medianDifference": 2.126,
-        "spreadA": 0.368,
-        "spreadB": 0.178,
-        "largestSpread": 0.368,
+        "medianA": 4.581,
+        "medianB": 2.527,
+        "medianDifference": 2.054,
+        "spreadA": 0.516,
+        "spreadB": 0.33,
+        "largestSpread": 0.516,
         "indistinguishable": false,
         "lower": "GraphQL",
         "repetitions": 5,
         "repetitionsWhereALower": 0,
         "repetitionsWhereBLower": 5,
-        "claim": "GraphQL ficou abaixo de REST nível 2 nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (2,126 ms) não é menor que a maior dispersão entre as repetições (0,368 ms)."
+        "claim": "GraphQL ficou abaixo de REST nível 2 nesta bancada em p50, em 5 de 5 repetições: a diferença de medianas (2,054 ms) não é menor que a maior dispersão entre as repetições (0,516 ms)."
       },
       {
         "statistic": "p95",
         "a": "REST nível 2",
         "b": "GraphQL",
-        "medianA": 8.795,
-        "medianB": 5.232,
-        "medianDifference": 3.563,
-        "spreadA": 0.627,
-        "spreadB": 0.459,
-        "largestSpread": 0.627,
+        "medianA": 8.695,
+        "medianB": 5.326,
+        "medianDifference": 3.369,
+        "spreadA": 1.127,
+        "spreadB": 0.858,
+        "largestSpread": 1.127,
         "indistinguishable": false,
         "lower": "GraphQL",
         "repetitions": 5,
         "repetitionsWhereALower": 0,
         "repetitionsWhereBLower": 5,
-        "claim": "GraphQL ficou abaixo de REST nível 2 nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,563 ms) não é menor que a maior dispersão entre as repetições (0,627 ms)."
+        "claim": "GraphQL ficou abaixo de REST nível 2 nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (3,369 ms) não é menor que a maior dispersão entre as repetições (1,127 ms)."
       }
     ],
     "comparisonsNote": "Pares, e nao um ranking. A relacao \"indistinguivel\" NAO e transitiva: A ~ B e B ~ C nao implicam A ~ C, e uma ordenacao total dos estilos esconderia exatamente isso. Cada frase em `claim` sai de aggregate.ts e e a mesma que o README cita palavra por palavra — aggregate.spec.ts falha se divergirem.",
@@ -1483,44 +1493,44 @@
           },
           "wsHandshakeMedian": {
             "repetitions": 5,
-            "median": 0.398,
-            "min": 0.367,
-            "max": 0.409,
-            "spread": 0.041,
+            "median": 0.404,
+            "min": 0.386,
+            "max": 0.421,
+            "spread": 0.035,
             "samples": [
-              0.367,
               0.404,
+              0.41,
+              0.421,
               0.393,
-              0.398,
-              0.409
+              0.386
             ]
           },
           "eventsBeforePatchResponse": {
             "repetitions": 5,
-            "median": 10,
-            "min": 6,
-            "max": 11,
+            "median": 8,
+            "min": 4,
+            "max": 9,
             "spread": 5,
             "samples": [
-              6,
-              10,
-              11,
+              4,
               7,
-              10
+              8,
+              9,
+              8
             ]
           },
           "transitionRequestMedian": {
             "repetitions": 5,
-            "median": 0.665,
-            "min": 0.573,
-            "max": 0.755,
-            "spread": 0.181,
+            "median": 0.637,
+            "min": 0.626,
+            "max": 0.717,
+            "spread": 0.092,
             "samples": [
-              0.573,
-              0.7,
-              0.616,
-              0.755,
-              0.665
+              0.637,
+              0.671,
+              0.717,
+              0.626,
+              0.633
             ]
           }
         }
@@ -1537,9 +1547,9 @@
           "max": 51,
           "spread": 1,
           "samples": [
+            51,
             50,
-            51,
-            51,
+            50,
             51,
             51
           ]
@@ -1596,9 +1606,9 @@
             "spread": 1,
             "samples": [
               50,
+              50,
+              50,
               51,
-              50,
-              50,
               50
             ]
           },
@@ -1660,16 +1670,16 @@
           },
           "transitionRequestMedian": {
             "repetitions": 5,
-            "median": 0.67,
-            "min": 0.592,
-            "max": 0.75,
-            "spread": 0.159,
+            "median": 0.684,
+            "min": 0.58,
+            "max": 0.715,
+            "spread": 0.136,
             "samples": [
-              0.67,
-              0.75,
-              0.592,
-              0.619,
-              0.687
+              0.684,
+              0.715,
+              0.58,
+              0.66,
+              0.685
             ]
           }
         }
@@ -1682,26 +1692,26 @@
         "p50": {
           "repetitions": 5,
           "median": 51,
-          "min": 51,
+          "min": 50,
           "max": 51,
-          "spread": 0,
+          "spread": 1,
           "samples": [
             51,
             51,
             51,
             51,
-            51
+            50
           ]
         },
         "p95": {
           "repetitions": 5,
           "median": 52,
-          "min": 51.8,
+          "min": 51,
           "max": 52,
-          "spread": 0.2,
+          "spread": 1,
           "samples": [
             52,
-            51.8,
+            51,
             52,
             52,
             52
@@ -1741,12 +1751,12 @@
             "repetitions": 5,
             "median": 50,
             "min": 50,
-            "max": 50,
-            "spread": 0,
+            "max": 51,
+            "spread": 1,
             "samples": [
               50,
               50,
-              50,
+              51,
               50,
               50
             ]
@@ -1781,16 +1791,16 @@
           },
           "pollConnectingMedian": {
             "repetitions": 5,
-            "median": 0.211,
-            "min": 0.197,
-            "max": 0.232,
-            "spread": 0.035,
+            "median": 0.212,
+            "min": 0.201,
+            "max": 0.217,
+            "spread": 0.017,
             "samples": [
-              0.211,
               0.212,
-              0.232,
-              0.203,
-              0.197
+              0.216,
+              0.202,
+              0.217,
+              0.201
             ]
           },
           "pollRequests": {
@@ -1809,16 +1819,16 @@
           },
           "transitionRequestMedian": {
             "repetitions": 5,
-            "median": 0.626,
-            "min": 0.607,
-            "max": 0.646,
-            "spread": 0.04,
+            "median": 0.678,
+            "min": 0.606,
+            "max": 0.713,
+            "spread": 0.107,
             "samples": [
-              0.646,
-              0.607,
-              0.641,
-              0.62,
-              0.626
+              0.678,
+              0.643,
+              0.606,
+              0.713,
+              0.681
             ]
           }
         }
@@ -1958,16 +1968,16 @@
           },
           "transitionRequestMedian": {
             "repetitions": 5,
-            "median": 0.694,
-            "min": 0.653,
-            "max": 0.709,
-            "spread": 0.055,
+            "median": 0.668,
+            "min": 0.645,
+            "max": 0.79,
+            "spread": 0.145,
             "samples": [
-              0.694,
-              0.709,
-              0.653,
-              0.705,
-              0.666
+              0.645,
+              0.79,
+              0.688,
+              0.668,
+              0.651
             ]
           }
         }
@@ -2079,15 +2089,15 @@
           },
           "pollConnectingMedian": {
             "repetitions": 5,
-            "median": 0.244,
-            "min": 0.24,
-            "max": 0.257,
-            "spread": 0.017,
+            "median": 0.242,
+            "min": 0.231,
+            "max": 0.255,
+            "spread": 0.025,
             "samples": [
-              0.257,
+              0.242,
               0.24,
-              0.244,
-              0.246,
+              0.231,
+              0.255,
               0.244
             ]
           },
@@ -2107,16 +2117,16 @@
           },
           "transitionRequestMedian": {
             "repetitions": 5,
-            "median": 0.684,
-            "min": 0.656,
-            "max": 0.718,
-            "spread": 0.063,
+            "median": 0.678,
+            "min": 0.61,
+            "max": 0.725,
+            "spread": 0.114,
             "samples": [
-              0.684,
-              0.656,
-              0.718,
-              0.705,
-              0.657
+              0.644,
+              0.678,
+              0.61,
+              0.689,
+              0.725
             ]
           }
         }
@@ -2144,14 +2154,14 @@
           "repetitions": 5,
           "median": 252,
           "min": 252,
-          "max": 253,
-          "spread": 1,
+          "max": 252,
+          "spread": 0,
           "samples": [
             252,
             252,
             252,
             252,
-            253
+            252
           ]
         },
         "checks": {
@@ -2187,14 +2197,14 @@
           "pollPeriodMedian": {
             "repetitions": 5,
             "median": 251,
-            "min": 251,
+            "min": 250,
             "max": 251,
-            "spread": 0,
+            "spread": 1,
             "samples": [
               251,
               251,
-              251,
-              251,
+              250,
+              250,
               251
             ]
           },
@@ -2256,16 +2266,16 @@
           },
           "transitionRequestMedian": {
             "repetitions": 5,
-            "median": 0.695,
-            "min": 0.6,
-            "max": 0.761,
-            "spread": 0.161,
+            "median": 0.656,
+            "min": 0.643,
+            "max": 0.677,
+            "spread": 0.034,
             "samples": [
+              0.647,
               0.677,
-              0.695,
-              0.6,
-              0.714,
-              0.761
+              0.672,
+              0.643,
+              0.656
             ]
           }
         }
@@ -2291,16 +2301,16 @@
         },
         "p95": {
           "repetitions": 5,
-          "median": 252.8,
+          "median": 252,
           "min": 252,
           "max": 252.8,
           "spread": 0.8,
           "samples": [
-            252.8,
+            252,
+            252,
             252,
             252.8,
-            252,
-            252.8
+            252
           ]
         },
         "checks": {
@@ -2377,16 +2387,16 @@
           },
           "pollConnectingMedian": {
             "repetitions": 5,
-            "median": 0.249,
-            "min": 0.245,
-            "max": 0.253,
-            "spread": 0.008,
+            "median": 0.254,
+            "min": 0.253,
+            "max": 0.26,
+            "spread": 0.007,
             "samples": [
+              0.254,
+              0.257,
+              0.26,
               0.253,
-              0.253,
-              0.248,
-              0.245,
-              0.249
+              0.253
             ]
           },
           "pollRequests": {
@@ -2405,16 +2415,16 @@
           },
           "transitionRequestMedian": {
             "repetitions": 5,
-            "median": 0.668,
-            "min": 0.635,
-            "max": 0.73,
-            "spread": 0.095,
+            "median": 0.653,
+            "min": 0.578,
+            "max": 0.734,
+            "spread": 0.156,
             "samples": [
-              0.718,
-              0.73,
-              0.635,
-              0.668,
-              0.661
+              0.707,
+              0.578,
+              0.734,
+              0.653,
+              0.6
             ]
           }
         }
@@ -2442,13 +2452,13 @@
           "repetitions": 5,
           "median": 502,
           "min": 502,
-          "max": 503,
-          "spread": 1,
+          "max": 502.8,
+          "spread": 0.8,
           "samples": [
             502,
-            502.8,
-            503,
             502,
+            502.8,
+            502.8,
             502
           ]
         },
@@ -2492,8 +2502,8 @@
               501,
               501,
               501,
-              501,
-              500
+              500,
+              501
             ]
           },
           "pollsUntilDiscoveryMedian": {
@@ -2554,16 +2564,16 @@
           },
           "transitionRequestMedian": {
             "repetitions": 5,
-            "median": 0.615,
-            "min": 0.581,
-            "max": 0.664,
-            "spread": 0.084,
+            "median": 0.606,
+            "min": 0.591,
+            "max": 0.673,
+            "spread": 0.082,
             "samples": [
-              0.625,
-              0.594,
-              0.615,
-              0.664,
-              0.581
+              0.595,
+              0.591,
+              0.606,
+              0.659,
+              0.673
             ]
           }
         }
@@ -2591,13 +2601,13 @@
           "repetitions": 5,
           "median": 502,
           "min": 502,
-          "max": 502,
-          "spread": 0,
+          "max": 503,
+          "spread": 1,
           "samples": [
             502,
             502,
             502,
-            502,
+            503,
             502
           ]
         },
@@ -2634,12 +2644,12 @@
           "pollPeriodMedian": {
             "repetitions": 5,
             "median": 501,
-            "min": 501,
+            "min": 500,
             "max": 501,
-            "spread": 0,
+            "spread": 1,
             "samples": [
               501,
-              501,
+              500,
               501,
               501,
               501
@@ -2675,15 +2685,15 @@
           },
           "pollConnectingMedian": {
             "repetitions": 5,
-            "median": 0.255,
+            "median": 0.257,
             "min": 0.255,
-            "max": 0.258,
-            "spread": 0.003,
+            "max": 0.262,
+            "spread": 0.008,
             "samples": [
-              0.255,
-              0.258,
+              0.262,
               0.257,
-              0.255,
+              0.26,
+              0.257,
               0.255
             ]
           },
@@ -2703,16 +2713,16 @@
           },
           "transitionRequestMedian": {
             "repetitions": 5,
-            "median": 0.612,
-            "min": 0.595,
-            "max": 0.641,
-            "spread": 0.046,
+            "median": 0.641,
+            "min": 0.596,
+            "max": 0.692,
+            "spread": 0.096,
             "samples": [
-              0.622,
-              0.612,
-              0.595,
-              0.607,
-              0.641
+              0.637,
+              0.596,
+              0.641,
+              0.681,
+              0.692
             ]
           }
         }
@@ -2795,14 +2805,14 @@
         "medianB": 51,
         "medianDifference": 0,
         "spreadA": 1,
-        "spreadB": 0,
+        "spreadB": 1,
         "largestSpread": 1,
         "indistinguishable": true,
         "lower": null,
         "repetitions": 5,
-        "repetitionsWhereALower": 1,
-        "repetitionsWhereBLower": 0,
-        "claim": "polling a cada 50 ms (keep-alive ligado) e polling a cada 50 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 50 ms (keep-alive ligado) ficou abaixo em 1 de 5 repetições."
+        "repetitionsWhereALower": 2,
+        "repetitionsWhereBLower": 1,
+        "claim": "polling a cada 50 ms (keep-alive ligado) e polling a cada 50 ms (keep-alive desligado) são indistinguíveis nesta bancada em p50: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 50 ms (keep-alive ligado) ficou abaixo em 2 de 5 repetições."
       },
       {
         "statistic": "p50",
@@ -2897,14 +2907,14 @@
         "medianB": 252,
         "medianDifference": 251,
         "spreadA": 0,
-        "spreadB": 1,
-        "largestSpread": 1,
+        "spreadB": 0,
+        "largestSpread": 0,
         "indistinguishable": false,
         "lower": "push por WebSocket",
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "push por WebSocket ficou abaixo de polling a cada 250 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (251,000 ms) não é menor que a maior dispersão entre as repetições (1,000 ms)."
+        "claim": "push por WebSocket ficou abaixo de polling a cada 250 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (251,000 ms) não é menor que a maior dispersão entre as repetições (0,000 ms)."
       },
       {
         "statistic": "p95",
@@ -2914,14 +2924,14 @@
         "medianB": 502,
         "medianDifference": 501,
         "spreadA": 0,
-        "spreadB": 1,
-        "largestSpread": 1,
+        "spreadB": 0.8,
+        "largestSpread": 0.8,
         "indistinguishable": false,
         "lower": "push por WebSocket",
         "repetitions": 5,
         "repetitionsWhereALower": 5,
         "repetitionsWhereBLower": 0,
-        "claim": "push por WebSocket ficou abaixo de polling a cada 500 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (501,000 ms) não é menor que a maior dispersão entre as repetições (1,000 ms)."
+        "claim": "push por WebSocket ficou abaixo de polling a cada 500 ms (keep-alive ligado) nesta bancada em p95, em 5 de 5 repetições: a diferença de medianas (501,000 ms) não é menor que a maior dispersão entre as repetições (0,800 ms)."
       },
       {
         "statistic": "p95",
@@ -2931,14 +2941,14 @@
         "medianB": 52,
         "medianDifference": 0,
         "spreadA": 0,
-        "spreadB": 0.2,
-        "largestSpread": 0.2,
+        "spreadB": 1,
+        "largestSpread": 1,
         "indistinguishable": true,
         "lower": null,
         "repetitions": 5,
         "repetitionsWhereALower": 0,
         "repetitionsWhereBLower": 1,
-        "claim": "polling a cada 50 ms (keep-alive ligado) e polling a cada 50 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,200 ms). polling a cada 50 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições."
+        "claim": "polling a cada 50 ms (keep-alive ligado) e polling a cada 50 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 50 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições."
       },
       {
         "statistic": "p95",
@@ -2962,17 +2972,17 @@
         "a": "polling a cada 250 ms (keep-alive ligado)",
         "b": "polling a cada 250 ms (keep-alive desligado)",
         "medianA": 252,
-        "medianB": 252.8,
-        "medianDifference": 0.8,
-        "spreadA": 1,
+        "medianB": 252,
+        "medianDifference": 0,
+        "spreadA": 0,
         "spreadB": 0.8,
-        "largestSpread": 1,
+        "largestSpread": 0.8,
         "indistinguishable": true,
         "lower": null,
         "repetitions": 5,
-        "repetitionsWhereALower": 2,
-        "repetitionsWhereBLower": 1,
-        "claim": "polling a cada 250 ms (keep-alive ligado) e polling a cada 250 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,800 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 250 ms (keep-alive ligado) ficou abaixo em 2 de 5 repetições."
+        "repetitionsWhereALower": 1,
+        "repetitionsWhereBLower": 0,
+        "claim": "polling a cada 250 ms (keep-alive ligado) e polling a cada 250 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (0,800 ms). polling a cada 250 ms (keep-alive ligado) ficou abaixo em 1 de 5 repetições."
       },
       {
         "statistic": "p95",
@@ -2981,15 +2991,15 @@
         "medianA": 502,
         "medianB": 502,
         "medianDifference": 0,
-        "spreadA": 1,
-        "spreadB": 0,
+        "spreadA": 0.8,
+        "spreadB": 1,
         "largestSpread": 1,
         "indistinguishable": true,
         "lower": null,
         "repetitions": 5,
-        "repetitionsWhereALower": 0,
-        "repetitionsWhereBLower": 2,
-        "claim": "polling a cada 500 ms (keep-alive ligado) e polling a cada 500 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 500 ms (keep-alive ligado) ficou abaixo em 0 de 5 repetições."
+        "repetitionsWhereALower": 1,
+        "repetitionsWhereBLower": 1,
+        "claim": "polling a cada 500 ms (keep-alive ligado) e polling a cada 500 ms (keep-alive desligado) são indistinguíveis nesta bancada em p95: a diferença de medianas (0,000 ms) não supera a maior dispersão entre as repetições (1,000 ms). polling a cada 500 ms (keep-alive ligado) ficou abaixo em 1 de 5 repetições."
       }
     ],
     "comparisonsNote": "Pares, e nao um ranking. A relacao \"indistinguivel\" NAO e transitiva: A ~ B e B ~ C nao implicam A ~ C, e uma ordenacao total dos estilos esconderia exatamente isso. Cada frase em `claim` sai de aggregate.ts e e a mesma que o README cita palavra por palavra — aggregate.spec.ts falha se divergirem.",

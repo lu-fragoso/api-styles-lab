@@ -3,7 +3,7 @@
 [![CI](https://github.com/lu-fragoso/api-styles-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/lu-fragoso/api-styles-lab/actions/workflows/ci.yml)
 
 > O mesmo recurso exposto em quatro estilos de API, medido lado a lado.
-> **Status:** os quatro estilos implementados — REST nos quatro níveis de Richardson, gRPC, GraphQL e WebSocket —, com três medições versionadas: bytes de payload, idas e voltas da visão composta e o custo de descobrir uma mudança de estado. Pendentes: o benchmark de latência em k6 e o ADR.
+> **Status: terminado.** Os quatro estilos implementados — REST nos quatro níveis de Richardson, gRPC, GraphQL e WebSocket —, com **quatro medições versionadas**: bytes de payload, idas e voltas da visão composta, ciclos até descobrir uma mudança de estado e latência p50/p95 sob carga. O veredito está em [`docs/adr-001-escolha-de-estilo-de-api.md`](docs/adr-001-escolha-de-estilo-de-api.md) — escolha por fluxo, com o campo do `results.json` que sustenta cada uma, o que foi abandonado ao escolher e o que revogaria cada decisão.
 
 ## A decisão que este repositório investiga
 
@@ -23,6 +23,8 @@ Escolhido porque cada estilo tem um fluxo em que genuinamente vence e outro em q
 | "Resultado ficou pronto" | **WebSocket** | O servidor empurra: **24** requisições de polling contra **3** mensagens — medido, não estimado. E o polling que pergunta menos para gastar menos deixa de ver **2 das 3** transições |
 
 Um recurso só, quatro fluxos, quatro vencedores diferentes.
+
+**Repare na coluna "Razão": nenhuma das quatro diz "mais rápido".** A escolha do gRPC para "solicitar exame" é de **força de contrato**, não de desempenho — e a medição de latência deste repositório **contradiria** uma justificativa de desempenho para ele, porque nesta bancada o gRPC tem a maior mediana em todos os cenários de que participa, e a regra de indistinguibilidade nunca o coloca abaixo de nenhum outro estilo. O [`docs/adr-001`](docs/adr-001-escolha-de-estilo-de-api.md) tem uma seção só para isso.
 
 ## O controle metodológico
 
@@ -48,17 +50,17 @@ Opinião sem número é slide. Este repositório mede:
 | **A** — ler 1 exame | Linha de base; overhead puro de cada protocolo |
 | **B** — listar 50 exames | Tamanho de payload (JSON vs Protobuf) |
 | **C** — visão composta | Número de idas e voltas. É aqui que REST sangra e GraphQL justifica sua existência |
-| **D** — notificar resultado | WebSocket contra polling REST: requisições, bytes e **ciclos** de atraso até a descoberta — já medido (ver "Terceiro número"). O mesmo em milissegundos é o que falta, e é do k6 |
+| **D** — notificar resultado | WebSocket contra polling REST: requisições, bytes e **ciclos** de atraso até a descoberta (ver "Terceiro número") — e o mesmo em **milissegundos** (ver "Quarto número") |
 
-Métricas **já publicadas**: bytes trafegados, número de idas e voltas, e ciclos de atraso até a descoberta — as três com artefato versionado e guarda de CI.
+Métricas **publicadas**: bytes trafegados, número de idas e voltas, ciclos de atraso até a descoberta e **latência p50/p95 sob carga**. As três primeiras com artefato versionado e guarda de `git diff` no CI; a quarta com artefato versionado e **sem** guarda de diff, de propósito e com o motivo escrito — ver "Quarto número".
 
-Métrica **em medição**: latência **p50 e p95**, com **k6**. O cenário A — ler um exame, em REST nível 2, gRPC e GraphQL — já está publicado em [`benchmark/latency/`](benchmark/latency/README.md); os cenários B, C e D em tempo, ainda não. É o único artefato deste repositório **sem** guarda de diff no CI, de propósito e com o motivo escrito. **Leia a ressalva de bancada antes do número:** sem banco, sem disco e sem rede, o que o relógio conta ali é em boa parte overhead de framework. Nenhuma conclusão acima se apoia em tempo.
+**Leia a ressalva de bancada antes de qualquer número de tempo:** sem banco, sem disco e sem rede, o que o relógio conta em [`benchmark/latency/`](benchmark/latency/README.md) é em boa parte overhead de framework. **Nenhuma das quatro escolhas da tabela acima se apoia em tempo** — e o cenário B mostra por quê: ali o lado que recebe menos bytes é o que termina mais tarde.
 
 **"Uso de CPU" saiu desta lista, e não por esquecimento.** O k6 mede o cliente, não o servidor: ele não entrega CPU do processo sob teste. Medir direito exigiria instrumentar os serviços com `process.cpuUsage()` — código de produção que este lab não vai ganhar para um benchmark — e, ainda assim, a conta seria dominada por NestJS e V8: CPU de framework, não de protocolo. As quatro razões estão em [`benchmark/latency/README.md`](benchmark/latency/README.md). Uma linha que promete uma métrica que nenhum arquivo produz é pior que a ausência dela.
 
 O cenário C é o que carrega o repositório. **Medido, ele não virou ordem de grandeza:** 5 requisições contra 1 e 6,1× em bytes — e o fator de bytes cai para quase nada quando os vieses saem (ver "Segundo número"). A frase que estava aqui antes prometia uma ordem de grandeza; a medição não entregou, e o texto segue o número.
 
-Os resultados ficam versionados em `benchmark/`, com o script que os gerou. Três medições já estão publicadas: a primeira (bytes serializados, Protobuf contra JSON) em [`benchmark/payload/`](benchmark/payload/README.md), a segunda (idas e voltas do cenário C, REST contra GraphQL, com o N+1 que o GraphQL cobra em troca) em [`benchmark/roundtrips/`](benchmark/roundtrips/README.md) e a terceira (o custo de descobrir uma mudança de estado, polling contra push) em [`benchmark/notification/`](benchmark/notification/README.md). As três têm guarda de CI. Resultado sem script reproduzível não é medição, é alegação.
+Os resultados ficam versionados em `benchmark/`, com o script que os gerou. As quatro medições: a primeira (bytes serializados, Protobuf contra JSON) em [`benchmark/payload/`](benchmark/payload/README.md), a segunda (idas e voltas do cenário C, REST contra GraphQL, com o N+1 que o GraphQL cobra em troca) em [`benchmark/roundtrips/`](benchmark/roundtrips/README.md), a terceira (o custo de descobrir uma mudança de estado, polling contra push) em [`benchmark/notification/`](benchmark/notification/README.md) e a quarta (latência p50/p95 nos quatro cenários, com k6) em [`benchmark/latency/`](benchmark/latency/README.md). As três primeiras têm guarda de CI. Resultado sem script reproduzível não é medição, é alegação.
 
 ### Primeiro número
 
@@ -436,9 +438,44 @@ de fase, a barreira que impede o benchmark de pendurar em vez de falhar, e cada
 ressalva acima uma a uma, em
 [`benchmark/notification/README.md`](benchmark/notification/README.md).
 
+### Quarto número
+
+A quarta e última medição versionada: **latência p50 e p95, sob carga**, nos quatro cenários, com k6. É a única das quatro em que a ressalva vem **antes** da conclusão — aqui o risco de o leitor interpretar mal é maior que o de ele não chegar ao número.
+
+**A ressalva de bancada, primeiro, porque ela decide o que estes números significam.** Os repositórios são em memória: não há banco, não há disco, não há rede — k6 e serviços rodam na mesma rede de containers. O trabalho por requisição é achar um objeto num `Map` e serializá-lo. **O que o relógio está contando é, em boa parte, overhead de framework e de loopback, não "o protocolo".** Logo: nada aqui responde sobre **produção** (com um banco no caminho, a latência de I/O domina e a diferença entre protocolos vira ruído), nada responde sobre **rede** (sem RTT, a vantagem de 1 ida e volta contra 5 fica invisível), nada responde sobre **concorrência alta** (10 usuários virtuais nos cenários A, B e C, e **um** no D) e nada responde sobre **outra máquina**.
+
+**E este é o único `results.json` do repositório sem `git diff --exit-code` no CI.** Tempo de parede não reproduz: rodar duas vezes dá dois arquivos diferentes, sempre. Um guarda de diff sobre p95 falharia em toda execução e treinaria quem mantém a recommitar o artefato por reflexo — que é como um guarda deixa de proteger. A resposta não foi afrouxar o guarda, foi **separar os artefatos**. No lugar dele, cinco dispositivos implementados: **5 repetições** em processos k6 separados e intercaladas em rodadas; **mediana com intervalo min–max** ao lado de todo número, nunca um p95 sozinho; **regra de indistinguibilidade aplicada em código** e testada sobre dados fixos; **afirmação ordinal, nunca cardinal**; e o **ambiente gravado no artefato**. Mais um sexto, que é o que fecha o laço: um teste lê o `results.json` publicado e o README do benchmark e **falha se eles divergirem** — toda comparação publicada precisa ter a sua frase lá, palavra por palavra.
+
+**A conclusão, em quatro linhas — e três delas contrariam o que se esperaria:**
+
+| Cenário | p50, mediana das 5 repetições | O que esta bancada separou |
+|---|---|---|
+| **A** — ler 1 exame | REST nível 2 **1,048** ms · GraphQL **1,945** · gRPC **2,665** | REST abaixo dos outros dois em 5 de 5; o gRPC tem a **maior mediana**, mas a regra **não o separa** do GraphQL |
+| **B** — listar 50 exames | REST nível 2 **2,363** ms · GraphQL **6,919** · gRPC **7,904** | REST abaixo dos outros dois em 5 de 5; e aqui a regra separa também GraphQL de gRPC, com o GraphQL abaixo em 5 de 5 |
+| **C** — visão composta | GraphQL **2,527** ms · REST nível 2 **4,581** | GraphQL abaixo em 5 de 5 — a **ordenação** de 5-contra-1 se mantém, a **magnitude** não |
+| **D** — notificação | push **1,000** ms · polling de 50 ms **51,000** · polling de 500 ms **501,000** | push abaixo de todos em 5 de 5; **com e sem keep-alive é indistinguível** |
+
+**O cenário B é o resultado mais útil dos quatro, e ele inverte o primeiro número deste README.** Listando os mesmos 50 exames, o cliente k6 recebeu **8.296.443** bytes do gRPC contra **20.952.000** do REST nível 2 — e **o lado que recebeu menos bytes é o que terminou mais tarde**, em 5 de 5 repetições. Sem rede, mover alguns kilobytes a mais pelo loopback custa quase nada; o que custa é construir e serializar 50 mensagens Protobuf e atravessar a pilha HTTP/2. **É a evidência de que `benchmark/payload/` mede uma dimensão que esta bancada não enxerga** — e ler qualquer um dos dois sozinho produz a conclusão errada, nos dois sentidos.
+
+**O cenário C diz a mesma coisa sobre o segundo número.** A ordenação que a contagem de idas e voltas sugere se mantém — GraphQL abaixo do REST em 5 de 5 —, mas 5 requisições contra 1 é uma razão de **contagem**: ela vira tempo multiplicada pelo RTT, e aqui o RTT é zero. Transportar a magnitude de uma medição para a outra é o erro, e é exatamente a correção aplicada ao `hospital-integration` em 24/12.
+
+**E o cenário D confirma o terceiro número sem acrescentar achado nenhum — ele acrescenta a unidade.** O atraso do polling é o intervalo que alguém escolheu, mais aproximadamente uma requisição; o achado forte continua sendo o de lá, que é independente de tempo: passado o vão entre transições, o polling **deixa de enxergar**. O que o relógio acrescentou de novo foi a resposta a uma objeção: o polling foi medido **com e sem keep-alive**, e os oito pares saem **indistinguíveis** — o `connect` existe e está medido, mas **não é de onde vem a diferença entre os dois estilos**. A diferença vem de o push não ter intervalo nenhum.
+
+**A afirmação aqui é ordinal, nunca cardinal.** "O gRPC ficou abaixo do REST nível 2 nesta bancada em 5 de 5 repetições" é publicável; "o gRPC é 23% mais rápido" não é — e um teste varre o README do benchmark recusando afirmação de percentual ou fator de velocidade. Quando a diferença entre duas medianas não supera a maior das duas dispersões, o resultado sai como **"indistinguível nesta bancada"**, e a regra está em código (`benchmark/latency/aggregate.ts`), testada sobre dados fixos, inclusive nos dois casos-limite.
+
+**"Uso de CPU" saiu desta lista, e não por esquecimento.** O k6 mede o cliente, não o servidor: ele não entrega CPU do processo sob teste. Medir direito exigiria instrumentar os serviços com `process.cpuUsage()` — código de produção que este lab não vai ganhar para um benchmark — e, ainda assim, a conta seria dominada por NestJS e V8: CPU de framework, não de protocolo. As quatro razões estão em [`benchmark/latency/README.md`](benchmark/latency/README.md). Uma linha que promete uma métrica que nenhum arquivo produz é pior que a ausência dela.
+
+Reproduzir: `yarn benchmark:latency`. Diferente das outras três medições, **rodar duas vezes produz dois arquivos diferentes** — é o comportamento esperado, e é por isso que o artefato publica dispersão ao lado de cada número e que o CI não tem `git diff` aqui. A execução completa leva da ordem de vinte a trinta minutos. O método, as guardas de "mesmos dados" contra os outros três artefatos, o que não se aplica a cada estilo e cada ressalva acima, uma a uma, em [`benchmark/latency/README.md`](benchmark/latency/README.md).
+
 ## A decisão registrada
 
-O veredito **ficará** em `docs/adr-001-escolha-de-estilo-de-api.md` (ainda não escrito — ver o roadmap), no formato ADR: contexto, opções consideradas, escolha, e **o que foi abandonado ao escolher**. Esta última parte é a que normalmente falta — e é a única que prova que houve trade-off e não preferência. Ele vem depois do benchmark de latência, porque metade do argumento depende daqueles números.
+O veredito está em [`docs/adr-001-escolha-de-estilo-de-api.md`](docs/adr-001-escolha-de-estilo-de-api.md): contexto, as opções consideradas — **incluindo "um estilo só para tudo", que é a que a maioria dos projetos adota por omissão e que estas quatro medições descartam** —, a escolha por fluxo, e **o que foi abandonado ao escolher**. Esta última parte é a que normalmente falta, e é a única que prova que houve trade-off e não preferência.
+
+Três propriedades daquele documento, e elas são o ponto:
+
+- **Cada recomendação cita o campo do `results.json` que a sustenta** — e diz, quando é o caso, que **não há medição atrás dela**. "Solicitar exame" em gRPC é exatamente esse caso: nenhum dos quatro benchmarks mede um caminho de escrita em gRPC, e o ADR declara isso em vez de deixar a escolha parecer medida.
+- **Cada escolha vem com a condição que a revogaria** — um banco no caminho, uma rede real com RTT, mil clientes — e com o nome da medição que teria de ser refeita. Decisão sem condição de revogação é preferência com aparência de método.
+- **A contradição mais incômoda está declarada, não escondida:** a tabela de abertura deste README dá "solicitar exame" ao gRPC, e a medição de latência diz que o gRPC nunca aparece abaixo de ninguém nesta bancada — inclusive no cenário onde a vantagem de bytes dele é maior. A razão da escolha nunca foi velocidade, e o ADR diz isso com todas as letras.
 
 ## Origem acadêmica
 
@@ -459,9 +496,11 @@ Este lab é a **fundação de evidência** do [`hospital-integration`](../hospit
 - [x] `benchmark/roundtrips` — a segunda medição: idas e voltas do cenário C e o N+1, versionada
 - [x] `04-websocket` — canal de eventos: gateway em `/events` na 3030, sobre o emissor de `shared/events`
 - [x] `benchmark/notification` — a terceira medição: polling contra push, e o que o push cobra em troca, versionada
-- [ ] `benchmark/` — os 4 cenários em k6, com resultados versionados
-- [ ] `docs/adr-001` — decisão final
+- [x] `benchmark/latency` — a quarta medição: os 4 cenários em k6, p50 e p95 com dispersão, versionada e **declaradamente fora** do guarda de diff
+- [x] `docs/adr-001` — decisão final: escolha por fluxo, o que foi abandonado ao escolher e o que revogaria cada decisão
 - [x] `docker-compose.yml` — subir tudo com um comando, sete serviços (quatro REST + gRPC + GraphQL + WebSocket)
+
+Fechado pelos três critérios da §2.3 do spec: **os quatro estilos implementados**, **o domínio compartilhado** entre eles e **quatro benchmarks com número versionado, gerado por script reproduzível** — com a ressalva, escrita e implementada, de que o quarto reproduz a *agregação* e não a *medição*.
 
 ## Explicitamente fora de escopo
 
@@ -729,4 +768,6 @@ Fechar o socket no primeiro erro transformaria um erro de digitação de um
 cliente em perda de eventos. E recusar **em silêncio** seria pior ainda: do
 lado do cliente, uma mensagem ignorada é indistinguível de uma conexão morta.
 
-Testes: `yarn test` (210 testes)
+Testes: `yarn test` (307 testes)
+
+O `yarn test` é também o guarda da prosa deste repositório, e não só do código. Ele compara o `results.json` do benchmark de latência com o README ao lado — toda comparação publicada precisa ter a sua frase lá, palavra por palavra, nos quatro cenários — e compara o [`docs/adr-001`](docs/adr-001-escolha-de-estilo-de-api.md) e a seção "Quarto número" acima com os quatro artefatos, campo a campo. Regenerar uma medição e esquecer de atualizar o texto deixa o CI vermelho. É a resposta ao defeito que este projeto já teve três vezes: **prosa é onde o `git diff` não alcança.**

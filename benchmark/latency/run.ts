@@ -17,10 +17,12 @@ import {
   assertPoolDrained,
   assertSameComposedView,
   assertSameListing,
+  assertSameReadOne,
   assertSameRestRoundtrip,
   assertSameTransition,
   readPublishedComposedScenario,
   readPublishedListing,
+  readPublishedReadOne,
   readPublishedTransition,
   type ComposedView,
 } from './same-data'
@@ -43,10 +45,12 @@ import {
 //      conferido contra o esperado antes de publicar;
 //   4. se qualquer verificação de corpo falhar em qualquer execução, nada é
 //      publicado. Medir 404 é rápido e não tem nada a ver com ler um exame;
-//   5. os cenários B, C e D medem, em tempo, EXATAMENTE os dados que
+//   5. os QUATRO cenários medem, em tempo, EXATAMENTE os dados que
 //      `benchmark/payload/`, `benchmark/roundtrips/` e
 //      `benchmark/notification/` mediram em bytes, em requisições e em
-//      ciclos — e `same-data.ts` recusa a medição se divergirem.
+//      ciclos — e `same-data.ts` recusa a medição se divergirem. O cenário A
+//      era a exceção até a Task 4: ele carregava o id do exame como constante
+//      escrita à mão. Agora ele o LÊ do artefato de payload, como os outros.
 //
 // A ESTRUTURA. Um `ScenarioSpec` por cenário, um `StyleSpec` por estilo
 // dentro dele. Tudo que muda de um cenário para outro — o script, o perfil de
@@ -68,10 +72,6 @@ const K6_IMAGE = 'grafana/k6:1.3.0'
 /** A imagem dos serviços, construída pelo compose. Usada também pelas
  *  sondagens que precisam rodar DENTRO da rede de containers. */
 const SERVICE_IMAGE = 'api-styles-lab:local'
-
-/** O mesmo exame do `benchmark/payload/` cenário A. Não é coincidência: é
- *  para que "ler um exame" signifique a mesma coisa nas duas medições. */
-const EXAM_ID = 'EXM-00001'
 
 const REPETITIONS = 5
 
@@ -280,6 +280,16 @@ function runK6(
   load: Load = scenario,
 ): K6Run {
   const env: Record<string, string> = {
+    // O k6 manda um relatorio anonimo de uso para a Grafana a CADA execucao,
+    // por padrao. Nao vai script nem URL — versao, SO, numero de VUs —, mas
+    // vai, e uma rodada completa deste benchmark sao dezenas de execucoes.
+    //
+    // Desligado por tres motivos, e o terceiro e o que decide: nada neste
+    // repositorio deveria sair da maquina sem decisao explicita; a chamada e
+    // tempo de rede dentro de uma medicao de tempo; e uma medicao que depende
+    // de alcancar um servidor externo falha diferente quando a rede cai, o que
+    // e a ultima coisa que se quer num numero publicado.
+    K6_NO_USAGE_REPORT: 'true',
     STYLE: style.scriptStyle ?? style.key,
     TARGET: style.target,
     VUS: String(load.vus),
@@ -570,7 +580,7 @@ function measureOnce(
 // ---------------------------------------------------------------------------
 
 function environment(): Record<string, unknown> {
-  const k6Version = run('docker', ['run', '--rm', K6_IMAGE, 'version'])
+  const k6Version = run('docker', ['run', '--rm', '-e', 'K6_NO_USAGE_REPORT=true', K6_IMAGE, 'version'])
   const dockerServer = run('docker', ['version', '--format', '{{.Server.Version}}'])
   const dockerOs = run('docker', ['version', '--format', '{{.Server.Os}}/{{.Server.Arch}}'])
   // O Node que importa para o NÚMERO não é o deste processo: é o que roda os
@@ -625,13 +635,24 @@ function environment(): Record<string, unknown> {
 const siblingArtifact = (name: string): unknown =>
   JSON.parse(readFileSync(join(__dirname, '..', name, 'results.json'), 'utf8'))
 
-const PUBLISHED_LISTING = readPublishedListing(siblingArtifact('payload'))
+const PAYLOAD_RESULTS = siblingArtifact('payload')
+
+/** O exame do cenário A e os 50 do cenário B saem do MESMO artefato, e os dois
+ *  são LIDOS dele — nenhum dos dois está escrito duas vezes no repositório. */
+const PUBLISHED_READ_ONE = readPublishedReadOne(PAYLOAD_RESULTS)
+const PUBLISHED_LISTING = readPublishedListing(PAYLOAD_RESULTS)
 const PUBLISHED_COMPOSED = readPublishedComposedScenario(siblingArtifact('roundtrips'))
 const PUBLISHED_TRANSITION = readPublishedTransition(siblingArtifact('notification'))
 
 // ---------------------------------------------------------------------------
 // Cenário A — ler um exame
 // ---------------------------------------------------------------------------
+
+/** Não é mais uma constante: é o id que `benchmark/payload/` publicou para o
+ *  cenário de recurso único. Até a Task 4 ele era `'EXM-00001'` escrito à mão,
+ *  com um comentário prometendo que era o mesmo exame — a única das quatro
+ *  ligações entre este benchmark e os irmãos que era prosa em vez de guarda. */
+const EXAM_ID = PUBLISHED_READ_ONE
 
 const A_BODY_CHECK = `body is exam ${EXAM_ID}`
 const TRANSPORT_CHECK = 'transport ok'
@@ -907,7 +928,8 @@ const SCENARIO_A: ScenarioSpec = {
     examId: EXAM_ID,
     note:
       'O mesmo exame do cenario A de benchmark/payload/, para que "ler um exame" ' +
-      'signifique a mesma coisa nas duas medicoes.',
+      'signifique a mesma coisa nas duas medicoes — e LIDO daquele artefato, nao ' +
+      'reescrito aqui: ver sameDataGuard.',
   },
   notApplicable: {
     websocket:
@@ -924,6 +946,16 @@ const SCENARIO_A: ScenarioSpec = {
     const rest = await pollUntilAnswered('rest-nivel-2 read-one', () => probeReadOneRest(3002))
     const grpc = await pollUntilAnswered('grpc read-one', () => probeReadOneGrpc(3010))
     const graphql = await pollUntilAnswered('graphql read-one', () => probeReadOneGraphql(3020))
+
+    // A guarda que faltava. Os TRÊS estilos precisam devolver o exame que
+    // `benchmark/payload/` publicou no cenário de recurso único — senão
+    // aquele artefato mede bytes de um exame e este mede tempo de outro, com
+    // o mesmo rótulo "cenário A".
+    const publishedIn = 'benchmark/payload/results.json'
+    assertSameReadOne(PUBLISHED_READ_ONE, rest.value, { publishedIn, observedFrom: 'rest-nivel-2' })
+    assertSameReadOne(PUBLISHED_READ_ONE, grpc.value, { publishedIn, observedFrom: 'grpc' })
+    assertSameReadOne(PUBLISHED_READ_ONE, graphql.value, { publishedIn, observedFrom: 'graphql' })
+
     return {
       readiness: {
         note:
@@ -935,6 +967,19 @@ const SCENARIO_A: ScenarioSpec = {
           grpc: { attempts: grpc.attempts, examIdReturned: grpc.value },
           graphql: { attempts: graphql.attempts, examIdReturned: graphql.value },
         },
+      },
+      sameDataGuard: {
+        note:
+          'O id NAO esta escrito neste repositorio duas vezes: ele e lido de ' +
+          'benchmark/payload/results.json (o cenario de restShape "single") e passado ao k6. ' +
+          'A guarda assertSameReadOne compara o que cada um dos tres servicos DEVOLVEU com ' +
+          'o que aquele artefato publicou, e LANCA em vez de publicar se divergirem. Ate a ' +
+          'Task 4 esta era a unica das quatro ligacoes entre este benchmark e os irmaos que ' +
+          'era comentario em vez de guarda — um GET apontado para outro exame responde 200, ' +
+          'depressa, e publicaria uma mediana plausivel com todas as verificacoes verdes.',
+        publishedIn: 'benchmark/payload/results.json',
+        examId: PUBLISHED_READ_ONE,
+        matchedBy: ['rest-level-2', 'grpc', 'graphql'],
       },
     }
   },
@@ -1619,12 +1664,13 @@ async function main(): Promise<void> {
         'ANTES de usar qualquer numero daqui.',
       environment: environment(),
       sameDataNote:
-        'Os cenarios B, C e D medem, em tempo, EXATAMENTE os dados que benchmark/payload/, ' +
+        'Os QUATRO cenarios medem, em tempo, EXATAMENTE os dados que benchmark/payload/, ' +
         'benchmark/roundtrips/ e benchmark/notification/ mediram em bytes, em requisicoes ' +
         'e em ciclos. Os parametros sao LIDOS daqueles artefatos, nao reescritos aqui, e ' +
         'benchmark/latency/same-data.ts recusa a medicao se o que os servicos respondem ' +
         'divergir do que aqueles artefatos publicaram. Campo `sameDataGuard` em cada ' +
-        'cenario.',
+        'cenario — inclusive no A, que ate a Task 4 carregava o id do exame como ' +
+        'constante escrita a mao e era a unica ligacao de prosa entre os artefatos.',
     }
 
     for (const scenario of SCENARIOS) {

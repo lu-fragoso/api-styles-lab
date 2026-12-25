@@ -5,10 +5,12 @@ import {
   assertPoolDrained,
   assertSameComposedView,
   assertSameListing,
+  assertSameReadOne,
   assertSameRestRoundtrip,
   assertSameTransition,
   readPublishedComposedScenario,
   readPublishedListing,
+  readPublishedReadOne,
   readPublishedTransition,
   type ComposedView,
   type PublishedNotificationScenario,
@@ -26,6 +28,59 @@ import {
 
 const LISTING = ['EXM-00001', 'EXM-00002', 'EXM-00003']
 const CONTEXT = { publishedIn: 'benchmark/payload', observedFrom: 'the service' }
+
+describe('assertSameReadOne', () => {
+  it('accepts the exam the other benchmark published', () => {
+    expect(() => assertSameReadOne('EXM-00001', 'EXM-00001', CONTEXT)).not.toThrow()
+  })
+
+  it('refuses another exam, naming both ids', () => {
+    // O modo de falha silencioso do cenário A: um `GET /exams/:id` apontado
+    // para outro exame responde 200, depressa, com um corpo válido. A mediana
+    // sairia plausível e as verificações ficariam verdes — elas conferem o id
+    // PEDIDO, e esta guarda confere o id PUBLICADO do outro lado.
+    expect(() => assertSameReadOne('EXM-00001', 'EXM-00099', CONTEXT)).toThrow(
+      /benchmark\/payload published EXM-00001 and the service answered EXM-00099/,
+    )
+  })
+})
+
+describe('readPublishedReadOne', () => {
+  const single = { restShape: 'single', sampleIds: ['EXM-00001'] }
+  const array = { restShape: 'array', sampleIds: LISTING }
+
+  it('picks the scenario by restShape, not by position and not by length', () => {
+    expect(readPublishedReadOne({ scenarios: [single, array] })).toBe('EXM-00001')
+    expect(readPublishedReadOne({ scenarios: [array, single] })).toBe('EXM-00001')
+  })
+
+  it('refuses an artifact with no single-resource scenario', () => {
+    expect(() => readPublishedReadOne({ scenarios: [array] })).toThrow(
+      /exactly one scenario with restShape 'single', found 0/,
+    )
+  })
+
+  it('refuses an artifact with two single-resource scenarios', () => {
+    expect(() => readPublishedReadOne({ scenarios: [single, single] })).toThrow(/found 2/)
+  })
+
+  it('refuses a single-resource scenario that published more than one id', () => {
+    // Pegar o primeiro de vários mediria o tempo de um exame cujos bytes
+    // ninguém publicou sozinho — e o erro seria invisível, porque o id
+    // escolhido existiria.
+    const two = { restShape: 'single', sampleIds: ['EXM-00001', 'EXM-00002'] }
+    expect(() => readPublishedReadOne({ scenarios: [two] })).toThrow(/published 2 sampleIds/)
+  })
+
+  it('refuses a scenario whose sampleIds are missing or not strings', () => {
+    expect(() => readPublishedReadOne({ scenarios: [{ restShape: 'single' }] })).toThrow(
+      /`sampleIds` is not a non-empty array/,
+    )
+    expect(() =>
+      readPublishedReadOne({ scenarios: [{ restShape: 'single', sampleIds: [7] }] }),
+    ).toThrow(/`sampleIds\[0\]` is not a non-empty string/)
+  })
+})
 
 describe('assertSameListing', () => {
   it('accepts the same ids in the same order', () => {
@@ -308,6 +363,10 @@ const sibling = (name: string): unknown =>
   JSON.parse(readFileSync(join(__dirname, '..', name, 'results.json'), 'utf8'))
 
 describe('reading the sibling artifacts as they are versioned today', () => {
+  it('reads the single exam of benchmark/payload scenario A', () => {
+    expect(readPublishedReadOne(sibling('payload'))).toBe('EXM-00001')
+  })
+
   it('reads the 50 exams of benchmark/payload scenario B', () => {
     const ids = readPublishedListing(sibling('payload'))
     expect(ids.length).toBe(50)

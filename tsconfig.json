@@ -22,6 +22,10 @@
     "03-graphql/**/*",
     "04-websocket/**/*",
     "benchmark/**/*",
+    // `docs/` guarda markdown e um spec: o que ancora os numeros do ADR nos
+    // quatro `results.json`. Sem esta linha ele rodaria no vitest — que
+    // transpila com swc, sem checar tipos — e nunca passaria pelo `tsc`.
+    "docs/**/*",
     "tools/**/*",
     "vitest.config.ts"
   ],
