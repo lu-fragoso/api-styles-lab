@@ -477,6 +477,14 @@ describe('benchmark/latency anchoring', () => {
     }
   })
 
+  // Uma quebra de linha construida em runtime: escrever a sequencia por
+  // extenso aqui faria o proprio arquivo casar com os padroes que o teste de
+  // determinismo varre.
+  const NEWLINE = String.fromCharCode(10)
+  const normalise = (value: string): string => value.split(/\s+/).join(' ').trim()
+  /** O trecho que toda frase da regra tem, qualquer que seja o veredito. */
+  const CLAIM_MARKER = 'nesta bancada em'
+
   it('keeps every published `claim` equal to what the rule produces from the numbers', () => {
     for (const [key, scenario] of publishedScenarios()) {
       for (const c of scenario.comparisons) {
@@ -492,6 +500,50 @@ describe('benchmark/latency anchoring', () => {
     for (const [key, scenario] of publishedScenarios()) {
       for (const c of scenario.comparisons) {
         expect(text, `${key}: missing claim`).toContain(c.claim)
+      }
+    }
+  })
+
+  // A direção contrária, e ela é a que pega o erro MAIS provável aqui. O
+  // teste acima só falha quando uma afirmação SOME do README; uma afirmação
+  // VELHA, que o artefato já não produz mais, passava verde ao lado da nova.
+  //
+  // Não é hipotético: este artefato não reproduz, de propósito, e re-rodar o
+  // benchmark já virou vereditos de indistinguibilidade entre commits desta
+  // mesma branch. É por isso que o texto em volta dele precisa de guarda nos
+  // dois sentidos.
+  //
+  // O casamento NÃO pode ser por prefixo da frase: o prefixo carrega o
+  // próprio veredito ('ficou abaixo de' contra 'são indistinguíveis'), então
+  // um veredito que virou tem prefixo diferente e escaparia. O que sobrevive
+  // à troca é o marcador — toda frase da regra diz 'nesta bancada em'. Então
+  // toda linha do README que contenha o marcador precisa conter, inteira,
+  // alguma afirmação que o artefato produz HOJE.
+  it('leaves no stale claim in the README that the artifact no longer produces', () => {
+    const current = publishedScenarios().flatMap(([, scenario]) =>
+      scenario.comparisons.map((c) => normalise(c.claim)),
+    )
+    expect(current.length, 'nenhuma comparação publicada para comparar').toBeGreaterThan(0)
+
+    const stale = readme()
+      .split(NEWLINE)
+      .map(normalise)
+      .filter((line) => line.includes(CLAIM_MARKER))
+      .filter((line) => !current.some((claim) => line.includes(claim)))
+
+    expect(
+      stale,
+      `o README tem ${stale.length} frase(s) de comparação que o artefato não produz mais`,
+    ).toEqual([])
+  })
+
+  // A guarda acima só vale se o marcador aparecer em TODA afirmação. Se a
+  // regra mudar a redação e largar o marcador, ela deixaria de varrer nada e
+  // passaria verde sem olhar o README.
+  it('keeps the marker the stale-claim scan depends on in every published claim', () => {
+    for (const [key, scenario] of publishedScenarios()) {
+      for (const c of scenario.comparisons) {
+        expect(normalise(c.claim), `${key} / ${c.statistic}`).toContain(CLAIM_MARKER)
       }
     }
   })

@@ -105,7 +105,7 @@ percentual de vantagem. A dispersão está ao lado de cada mediana no artefato.
 3. **Expressividade de consulta.** O nível 2 **não tem parâmetro de
    ordenação**: pedir "os 3 exames mais recentes deste paciente" obriga o
    cliente a buscar o histórico inteiro e ordenar localmente — **10** exames
-   para usar **3**, com **6** de desperdício (`roundtrips → historyWindow`). A
+   para usar **3**, com **6** de desperdício — o décimo é o próprio exame alvo, que vem na listagem e não conta como desperdiçado (`roundtrips → historyWindow`). A
    alternativa óbvia (`?limit=4`) foi **executada** e devolve os exames mais
    **antigos** (`roundtrips → historyWindow.rejectedAlternativeIds`).
 
@@ -250,7 +250,7 @@ parte do que o polling paga é estabelecer conexão. O polling foi medido **com
 e sem keep-alive**, nos quatro intervalos, e o resultado é limpo: o `connect`
 existe e está medido
 (`latency → scenarioD.styles.polling-50ms-keepalive-off.extraReadings.pollConnectingMedian`
-= **0,212** ms, contra **0,000** com keep-alive), mas **os oito pares com e
+= **0,212** ms, contra **0,000** com keep-alive), mas **os quatro pares com e
 sem keep-alive saem indistinguíveis** em p50 e em p95
 (`latency → scenarioD.comparisons`). **O custo de conexão não é de onde vem a
 diferença entre os dois estilos.** A diferença vem de o push não ter intervalo
@@ -289,15 +289,25 @@ existindo.** O que ele tem em troca está na tabela acima.
 
 A tabela de abertura do [`README.md`](../README.md) diz que o **gRPC vence
 "solicitar exame"**. A medição de latência deste mesmo repositório diz que **o
-gRPC tem a maior mediana em todos os cenários de que ele participa, e que a
-regra de indistinguibilidade nunca o coloca abaixo de nenhum outro estilo**:
+gRPC tem a maior mediana em todas as comparações de p50 de que ele participa,
+e que a regra de indistinguibilidade nunca o coloca abaixo de nenhum outro
+estilo, em nenhuma das 16 comparações**:
 
 | Onde | Campo | O que diz |
 |---|---|---|
 | Cenário A, p50 | `latency → scenarioA.comparisons` | gRPC tem a **maior** mediana dos três. A regra o separa do REST nível 2 (abaixo em 5 de 5) e diz **indistinguível** contra o GraphQL — que, mesmo assim, ficou abaixo dele em 5 de 5 |
 | Cenário A, p95 | `latency → scenarioA.comparisons` | REST nível 2 abaixo do gRPC em 5 de 5; gRPC e GraphQL **indistinguíveis** |
 | Cenário B, p50 | `latency → scenarioB.comparisons` | gRPC tem a **maior** mediana (**7,904** ms contra **2,363** do REST), e aqui a regra o separa dos **dois** outros estilos |
-| Cenário B, p95 | `latency → scenarioB.comparisons` | REST nível 2 abaixo do gRPC em 5 de 5; gRPC e GraphQL **indistinguíveis** |
+| Cenário B, p95 | `latency → scenarioB.comparisons` | REST nível 2 abaixo do gRPC em 5 de 5; gRPC e GraphQL **indistinguíveis** — e aqui é o **GraphQL** que tem a maior mediana, não o gRPC |
+
+**A ressalva da linha de cima é a razão de a afirmação acima falar de p50 e não
+de "todos os cenários".** No p95 do cenário B o GraphQL fica acima do gRPC, e a
+regra chama os dois de indistinguíveis. Uma versão anterior deste documento
+dizia "maior mediana em todos os cenários" e estava errada por causa dessa
+célula — erro que corria **contra** o gRPC, ao contrário dos três que este
+repositório já publicou, e igualmente errado. O que sobrevive à conferência é o
+que está escrito agora: maior mediana em todo p50, e nunca abaixo de ninguém em
+comparação nenhuma.
 
 **Esta tabela muda de execução para execução, e é por isso que a afirmação é
 ordinal e carrega dispersão.** Entre a execução publicada no commit anterior e

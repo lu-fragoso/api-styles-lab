@@ -659,29 +659,41 @@ const TRANSPORT_CHECK = 'transport ok'
 
 const READ_ONE_QUERY = 'query ReadOne($id: ID!) { exam(id: $id) { id } }'
 
+// As tres sondas de leitura unica devolvem o que o servico RESPONDEU, sem
+// conferir contra `EXAM_ID` antes. Elas conferiam, e isso matava a guarda:
+// `assertSameReadOne` recebia um valor que a sonda ja havia forcado a ser
+// igual a mesma constante, entao comparava a constante com ela mesma e nao
+// tinha como disparar. Pior, uma divergencia real saia pela porta errada —
+// o throw da sonda e engolido por `pollUntilAnswered` como "ainda nao subiu",
+// e so aparecia tres minutos depois como falha de prontidao, apontando o
+// mantenedor para o Docker em vez de para o artefato irmao.
+//
+// `probeListRest` do cenario B sempre fez assim (devolve `idsOf(...)` cru), e
+// e por isso que a guarda DELE e alcancavel. Esta agora faz igual.
+//
+// A ausencia do campo continua sendo erro de prontidao, e deve ser: servico
+// que ainda nao responde JSON nao e divergencia de dado.
+function readOneId(value: unknown, source: string): string {
+  const id = (value as { id?: unknown } | null | undefined)?.id
+  if (typeof id !== 'string') throw new Error(`${source} answered no exam id`)
+  return id
+}
+
 async function probeReadOneRest(port: number): Promise<string> {
-  const body = (await getJson(`http://localhost:${port}/exams/${EXAM_ID}`)) as { id?: string }
-  if (body.id !== EXAM_ID) throw new Error(`answered exam ${String(body.id)}`)
-  return body.id
+  return readOneId(await getJson(`http://localhost:${port}/exams/${EXAM_ID}`), 'REST read-one')
 }
 
 async function probeReadOneGraphql(port: number): Promise<string> {
   const data = await postGraphql(`http://localhost:${port}/graphql`, READ_ONE_QUERY, {
     id: EXAM_ID,
   })
-  const exam = data.exam as { id?: string } | null
-  if (exam === null || exam === undefined || exam.id !== EXAM_ID) {
-    throw new Error(`answered exam ${String(exam === null ? null : exam?.id)}`)
-  }
-  return exam.id
+  return readOneId(data.exam, 'GraphQL read-one')
 }
 
 async function probeReadOneGrpc(port: number): Promise<string> {
   const client = createExamsClient(`localhost:${port}`)
   try {
-    const exam = await client.getExam({ id: EXAM_ID })
-    if (exam.id !== EXAM_ID) throw new Error(`answered exam ${exam.id}`)
-    return exam.id
+    return readOneId(await client.getExam({ id: EXAM_ID }), 'gRPC read-one')
   } finally {
     client.close()
   }

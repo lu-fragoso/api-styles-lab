@@ -24,7 +24,7 @@ Escolhido porque cada estilo tem um fluxo em que genuinamente vence e outro em q
 
 Um recurso só, quatro fluxos, quatro vencedores diferentes.
 
-**Repare na coluna "Razão": nenhuma das quatro diz "mais rápido".** A escolha do gRPC para "solicitar exame" é de **força de contrato**, não de desempenho — e a medição de latência deste repositório **contradiria** uma justificativa de desempenho para ele, porque nesta bancada o gRPC tem a maior mediana em todos os cenários de que participa, e a regra de indistinguibilidade nunca o coloca abaixo de nenhum outro estilo. O [`docs/adr-001`](docs/adr-001-escolha-de-estilo-de-api.md) tem uma seção só para isso.
+**Repare na coluna "Razão": nenhuma das quatro diz "mais rápido".** A escolha do gRPC para "solicitar exame" é de **força de contrato**, não de desempenho — e a medição de latência deste repositório **contradiria** uma justificativa de desempenho para ele, porque nesta bancada o gRPC tem a maior mediana em todas as comparações de **p50** de que participa, e a regra de indistinguibilidade nunca o coloca abaixo de nenhum outro estilo, em nenhuma das 16 comparações. (No p95 do cenário B quem tem a maior mediana é o GraphQL — a ressalva está no ADR, não omitida daqui.) O [`docs/adr-001`](docs/adr-001-escolha-de-estilo-de-api.md) tem uma seção só para isso.
 
 ## O controle metodológico
 
@@ -186,7 +186,7 @@ primeira medição, elas vêm depois da conclusão de propósito, e nenhuma dela
 **A maior delas desmonta a maior parte da vantagem de bytes, e não é sobre
 REST.** O nível 2 não consegue expressar "os 3 exames mais recentes deste
 paciente" — ele não tem parâmetro de ordenação. Então o cliente busca o
-histórico inteiro do paciente (**10 exames para usar 3**, 6 de desperdício) e
+histórico inteiro do paciente (**10 exames para usar 3**, 6 de desperdício — o décimo é o próprio exame alvo) e
 ordena localmente, duplicando no cliente uma regra que é do servidor. Isso
 sozinho responde por **1.787 bytes**. O over-fetching — campos que o cliente
 não pediu —, medido sobre a linha de base já corrigida do primeiro viés,
@@ -459,7 +459,7 @@ A quarta e última medição versionada: **latência p50 e p95, sob carga**, nos
 
 **O cenário C diz a mesma coisa sobre o segundo número.** A ordenação que a contagem de idas e voltas sugere se mantém — GraphQL abaixo do REST em 5 de 5 —, mas 5 requisições contra 1 é uma razão de **contagem**: ela vira tempo multiplicada pelo RTT, e aqui o RTT é zero. Transportar a magnitude de uma medição para a outra é o erro, e é exatamente a correção aplicada ao `hospital-integration` em 24/12.
 
-**E o cenário D confirma o terceiro número sem acrescentar achado nenhum — ele acrescenta a unidade.** O atraso do polling é o intervalo que alguém escolheu, mais aproximadamente uma requisição; o achado forte continua sendo o de lá, que é independente de tempo: passado o vão entre transições, o polling **deixa de enxergar**. O que o relógio acrescentou de novo foi a resposta a uma objeção: o polling foi medido **com e sem keep-alive**, e os oito pares saem **indistinguíveis** — o `connect` existe e está medido, mas **não é de onde vem a diferença entre os dois estilos**. A diferença vem de o push não ter intervalo nenhum.
+**E o cenário D confirma o terceiro número sem acrescentar achado nenhum — ele acrescenta a unidade.** O atraso do polling é o intervalo que alguém escolheu, mais aproximadamente uma requisição; o achado forte continua sendo o de lá, que é independente de tempo: passado o vão entre transições, o polling **deixa de enxergar**. O que o relógio acrescentou de novo foi a resposta a uma objeção: o polling foi medido **com e sem keep-alive**, e os quatro pares, comparados em duas estatísticas cada, saem **indistinguíveis** nas oito comparações — o `connect` existe e está medido, mas **não é de onde vem a diferença entre os dois estilos**. A diferença vem de o push não ter intervalo nenhum.
 
 **A afirmação aqui é ordinal, nunca cardinal.** "O gRPC ficou abaixo do REST nível 2 nesta bancada em 5 de 5 repetições" é publicável; "o gRPC é 23% mais rápido" não é — e um teste varre o README do benchmark recusando afirmação de percentual ou fator de velocidade. Quando a diferença entre duas medianas não supera a maior das duas dispersões, o resultado sai como **"indistinguível nesta bancada"**, e a regra está em código (`benchmark/latency/aggregate.ts`), testada sobre dados fixos, inclusive nos dois casos-limite.
 

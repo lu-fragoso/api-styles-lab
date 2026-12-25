@@ -205,6 +205,47 @@ const ROOT_README_CITATIONS: readonly Citation[] = [
   cite('latency', 'scenarioB.styles.rest-level-2.extraReadings.dataReceivedBytes.median', 'int'),
 ]
 
+/** Todos os valores numéricos dos quatro artefatos, em cada formato em que o
+ *  repositório os publica. É a base da varredura inversa: um número em negrito
+ *  que não esteja aqui não veio de medição nenhuma. */
+function everyPublishedValue(): Set<string> {
+  const out = new Set<string>()
+  const add = (value: number): void => {
+    out.add(FORMATS.int(value))
+    out.add(FORMATS.n1(value))
+    out.add(FORMATS.n3(value))
+    out.add(FORMATS.n4(value))
+    out.add(String(value))
+    // Uma fração publicada como porcentagem aparece com uma OU duas casas
+    // conforme o que ela precisa para não perder informação: 0,8333 vira
+    // "83,33" e 0,25 vira "25". Enumerar só uma das formas acusaria a outra
+    // como órfã — foi o que aconteceu na primeira versão deste teste, com o
+    // 83,33 do desperdício de polling.
+    if (!Number.isInteger(value)) {
+      out.add(FORMATS.n1(value * 100))
+      out.add((value * 100).toFixed(2).replace('.', ','))
+      out.add(String(Number((value * 100).toFixed(2))).replace('.', ','))
+    }
+  }
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(walk)
+    else if (node !== null && typeof node === 'object') Object.values(node).forEach(walk)
+    else if (typeof node === 'number' && Number.isFinite(node)) add(node)
+  }
+  Object.values(SOURCES).forEach(walk)
+  return out
+}
+
+/** Os números em negrito de um markdown, sem o `%` e sem repetição. */
+function boldedNumbers(text: string): readonly string[] {
+  const found = new Set<string>()
+  for (const match of text.matchAll(/\*\*([\d.,]+)%?\*\*/g)) {
+    const value = match[1]
+    if (/\d/.test(value)) found.add(value)
+  }
+  return [...found]
+}
+
 describe('docs/adr-001 — every figure comes from an artifact', () => {
   it('resolves every cited path in the artifact it names', () => {
     // Separado da busca no texto de propósito: um campo renomeado precisa
@@ -227,6 +268,38 @@ describe('docs/adr-001 — every figure comes from an artifact', () => {
     for (const c of ROOT_README_CITATIONS) {
       expect(text, `${c.source} → ${c.path}`).toContain(render(c))
     }
+  })
+
+  // A DIREÇÃO INVERSA, e ela fecha o buraco que as duas acima deixam: elas
+  // garantem que cada citação declarada aparece ao menos UMA vez. Um número
+  // que apareça três vezes e esteja ancorado uma vez passa verde com as outras
+  // duas obsoletas — foi medido: alterar o artefato e corrigir só a ocorrência
+  // ancorada deixou a suíte inteira verde com um valor velho ainda publicado.
+  //
+  // Esta varre o caminho contrário: TODO número em negrito do documento precisa
+  // existir em algum dos quatro artefatos, em algum dos formatos publicados.
+  // Um valor que ficou para trás deixa de casar e derruba o teste.
+  //
+  // O que ela NÃO pega, dito para não prometer demais: inteiros pequenos (1, 3,
+  // 5) coincidem com valores de artefato por acaso, então para eles a guarda é
+  // fraca. Para as medianas e razões com casas decimais, que são o que de fato
+  // envelhece quando o benchmark roda de novo, ela é forte.
+  it('leaves no bolded figure in the ADR without a source in some artifact', () => {
+    const known = everyPublishedValue()
+    const orphans = boldedNumbers(adr()).filter((n) => !known.has(n))
+    expect(
+      orphans,
+      `numeros em negrito sem correspondencia em artefato nenhum: ${orphans.join(', ')}`,
+    ).toEqual([])
+  })
+
+  it('leaves no bolded figure in the root README measurement sections without a source', () => {
+    const known = everyPublishedValue()
+    const orphans = boldedNumbers(rootReadme()).filter((n) => !known.has(n))
+    expect(
+      orphans,
+      `numeros em negrito sem correspondencia em artefato nenhum: ${orphans.join(', ')}`,
+    ).toEqual([])
   })
 
   it('names the four artifacts by path', () => {

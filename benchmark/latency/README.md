@@ -940,7 +940,8 @@ deste arquivo e que vale conhecer antes de citá-los:
   estado, push entrega transições), não por milissegundos.
 - **Ele declara a contradição em vez de escondê-la.** A tabela de abertura do
   README raiz dá "solicitar exame" ao gRPC, e estes números dizem que o gRPC
-  tem a maior mediana em todos os cenários de que ele participa, sem a regra
-  nunca o colocar abaixo de ninguém — inclusive no cenário B, onde a vantagem
-  de bytes dele é maior. A escolha nunca foi por desempenho, e o ADR diz isso
+  tem a maior mediana em todas as comparações de **p50** de que ele participa,
+  sem a regra nunca o colocar abaixo de ninguém em nenhuma das 16 — inclusive
+  no cenário B, onde a vantagem de bytes dele é maior. (No p95 do cenário B é o
+  GraphQL que tem a maior mediana; os dois são indistinguíveis ali.) A escolha nunca foi por desempenho, e o ADR diz isso
   com todas as letras.
