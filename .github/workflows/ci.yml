@@ -66,3 +66,46 @@ jobs:
       # guardas morrem.
       - run: yarn benchmark:notification
       - run: git diff --exit-code benchmark/notification/results.json
+
+      # A QUARTA MEDIÇÃO NÃO TEM O PAR `benchmark + git diff` ACIMA, E A
+      # AUSÊNCIA É DELIBERADA. Sem este comentário ela se lê como esquecimento
+      # — três guardas seguidos e o quarto faltando.
+      #
+      # `benchmark/latency/` mede tempo de parede. Rodar duas vezes produz dois
+      # arquivos diferentes, sempre: é a propriedade do que está sendo medido,
+      # não um defeito do script. Um `git diff --exit-code` sobre p95 falharia
+      # em TODA execução e treinaria quem mantém a recommitar o artefato por
+      # reflexo — que é como um guarda deixa de proteger.
+      #
+      # E rodar os cenários aqui seria pior ainda, por um motivo independente:
+      # latência em runner compartilhado é vizinhança barulhenta. Um job que
+      # falha por causa do vizinho treina todo mundo a ignorar o CI inteiro —
+      # inclusive os três guardas acima, que funcionam. O passo caro também
+      # não caberia: a execução completa leva da ordem de vinte a trinta
+      # minutos e precisa de Docker com sete serviços e de 45 reinícios do
+      # serviço do cenário D.
+      #
+      # A resposta não foi afrouxar o guarda: foi separar os artefatos. O que
+      # substitui o diff já roda acima, dentro de `yarn test`:
+      #
+      #   - `benchmark/latency/aggregate.spec.ts` testa a agregação sobre dados
+      #     FIXOS — mediana de 5, intervalo min–max, regra de
+      #     indistinguibilidade, inclusive os dois casos-limite. A medição não
+      #     reproduz; a agregação reproduz, e é ela que está testada;
+      #   - o mesmo arquivo lê o `results.json` publicado e o `README.md` ao
+      #     lado e falha se divergirem: toda comparação publicada precisa ter
+      #     sua frase no README, palavra por palavra, nos QUATRO cenários, e o
+      #     README não pode conter afirmação cardinal de velocidade;
+      #   - `benchmark/latency/same-data.spec.ts` prova que as guardas de
+      #     mesmos dados conseguem LER os três artefatos irmãos como eles estão
+      #     versionados hoje. Sem isso, uma mudança de forma em
+      #     `benchmark/payload/results.json` só apareceria para quem rodasse
+      #     `yarn benchmark:latency` na mão, e o CI ficaria verde apontando
+      #     para uma guarda que não consegue mais ler sua entrada.
+      #
+      # Quem regenerar `benchmark/latency/results.json` e não atualizar o
+      # README fica vermelho no `yarn test` acima. É esse o guarda da quarta
+      # medição, e ele é textual porque o número não pode ser fixo.
+      #
+      # Ver "Por que este `results.json` não tem guarda de CI", em
+      # benchmark/latency/README.md.

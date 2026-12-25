@@ -13,8 +13,8 @@ de servidor: sem batching o GraphQL faz o mesmo número de leituras que o REST
 na visão composta, e numa listagem de 50 exames pedindo o paciente de cada um
 faz **51 leituras** — o N+1. Com DataLoader caem para **2**.
 
-E duas ressalvas grandes, que as seções abaixo quantificam: **59% da diferença
-de bytes vem de uma ordenação que falta no nível 2**, não do estilo REST; e o
+E duas ressalvas grandes, que as seções abaixo quantificam: **1.787 dos 3.042 bytes do lado
+REST — 59% — vêm de uma ordenação que falta no nível 2**, não do estilo REST; e o
 batching, que na listagem economiza tudo (51→2 chamadas, 100→70 linhas), na
 visão composta economiza chamadas (5→4) e **custa linhas** (14→226), porque
 estes repositórios não sabem buscar em lote por ids.
